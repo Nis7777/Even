@@ -37,6 +37,8 @@ struct SettingsView: View {
                 }
                 #endif
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.cream.ignoresSafeArea())
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPrivacy) { PrivacyView() }

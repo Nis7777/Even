@@ -19,12 +19,17 @@ struct QuizView: View {
                     Spacer()
                     Text("\(index + 1) of \(QuizQuestion.allCases.count)")
                         .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.ink.opacity(0.6))
+                    Spacer()
+                    Button("Skip") { finish() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityHint("Your guide uses general defaults until you finish the questions.")
                 }
                 ProgressView(value: Double(index + 1), total: Double(QuizQuestion.allCases.count))
                     .tint(Theme.roseText)
                     .accessibilityHidden(true)
                 Text(question.prompt)
-                    .font(.title2.weight(.bold))
+                    .font(Theme.display(.title2))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 ScrollView {
@@ -87,6 +92,12 @@ struct QuizView: View {
 
     private func advance() {
         if index + 1 < QuizQuestion.allCases.count { index += 1; return }
+        finish()
+    }
+
+    /// Answers given so far are kept; Home offers to finish personalising later.
+    private func finish() {
+        model.store.updatePreferences { $0.quizOffered = true }
         switch next {
         case .map: model.go(.map, replace: true)
         case .home: model.resetTo(.home)

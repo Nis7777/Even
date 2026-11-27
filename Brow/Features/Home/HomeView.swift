@@ -8,7 +8,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Text("Even").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
+                        Text("Even").font(Theme.display()).accessibilityAddTraits(.isHeader)
                         Spacer()
                         Button { model.showSettings = true } label: {
                             Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
@@ -66,8 +66,8 @@ struct HomeView: View {
                     .frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("My shape").font(.headline)
-                        Text(profile.name).font(.subheadline)
+                        Eyebrow(text: String(localized: "My shape"))
+                        Text(profile.name).font(Theme.display(.title3))
                         Text(profile.source == .salon ? String(localized: "Salon shape") : String(localized: "Designed shape"))
                             .font(.caption).foregroundStyle(Theme.ink.opacity(0.6))
                         if !profile.isCompatible {
@@ -84,7 +84,8 @@ struct HomeView: View {
             .accessibilityHint("Opens the mirror guide")
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Label("No saved shape yet", systemImage: "bookmark").font(.headline)
+                Eyebrow(text: String(localized: "My shape"))
+                Text("No saved shape yet").font(Theme.display(.title3))
                 Text("Scan your brows, pick a style and save it to use the mirror, touch-ups and the diary.")
                     .font(.subheadline)
                 Button("Design my shape") { model.continueToMap() }.buttonStyle(PrimaryButtonStyle())
@@ -126,9 +127,10 @@ struct HomeCard: View {
                 Image(systemName: locked ? "lock" : "chevron.right").foregroundStyle(Theme.ink.opacity(0.5))
                     .accessibilityHidden(true)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .shadow(color: Theme.ink.opacity(0.04), radius: 8, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityValue(locked ? String(localized: "Premium") : "")

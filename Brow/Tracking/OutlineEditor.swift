@@ -134,7 +134,7 @@ struct OutlineEditor: View {
                     Button { nudge(item.delta) } label: {
                         Image(systemName: item.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.5), in: Circle())
+                            .glassCircle()
                     }
                     .accessibilityLabel("Move \(selected.title) \(item.name)")
                 }
@@ -145,7 +145,7 @@ struct OutlineEditor: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassCard(radius: 18)
     }
 
     private func thicknessButton(_ title: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -154,7 +154,7 @@ struct OutlineEditor: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(minWidth: 120, minHeight: 44)
-                .background(.black.opacity(0.5), in: Capsule())
+                .glassCapsule()
         }
     }
 

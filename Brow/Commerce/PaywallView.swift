@@ -22,7 +22,8 @@ struct PaywallView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .accessibilityLabel("Your proposed brow shape")
                     }
-                    Text("Design, follow and keep your shape").font(.title2.weight(.bold))
+                    Eyebrow(text: String(localized: "Even Premium"))
+                    Text("Design, follow and keep your shape").font(Theme.display(.title))
                         .accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: 8) {
                         feature("wand.and.stars", String(localized: "All six styles, with separate controls for each brow"))
@@ -74,11 +75,37 @@ struct PaywallView: View {
             VStack(spacing: 10) {
                 ForEach(ProductKind.allCases, id: \.self) { kind in
                     if let p = product(kind) {
-                        ChoiceRow(title: planTitle(kind, p), selected: selected == kind) { selected = kind }
+                        PlanRow(name: planName(kind), price: planPrice(kind, p), detail: planDetail(kind, p),
+                                badge: kind == .annual ? String(localized: "Best value") : nil,
+                                selected: selected == kind) { selected = kind }
                     }
                 }
                 if let savings = savingsLine { Text(savings).font(.footnote).foregroundStyle(Theme.ink.opacity(0.7)) }
             }
+        }
+    }
+
+    private func planName(_ kind: ProductKind) -> String {
+        switch kind {
+        case .annual: String(localized: "Annual")
+        case .monthly: String(localized: "Monthly")
+        case .lifetime: String(localized: "Lifetime")
+        }
+    }
+
+    private func planPrice(_ kind: ProductKind, _ p: Product) -> String {
+        switch kind {
+        case .annual: String(localized: "\(p.displayPrice) / year")
+        case .monthly: String(localized: "\(p.displayPrice) / month")
+        case .lifetime: String(localized: "\(p.displayPrice) once")
+        }
+    }
+
+    private func planDetail(_ kind: ProductKind, _ p: Product) -> String? {
+        switch kind {
+        case .annual: commerce.introEligible ? introText(p) : String(localized: "Renews yearly")
+        case .monthly: String(localized: "Renews monthly · cancel anytime")
+        case .lifetime: String(localized: "Pay once, keep it forever")
         }
     }
 
@@ -198,5 +225,46 @@ struct PrivacyView: View {
             .navigationTitle("Privacy")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// One plan: name and price on one line, renewal or trial below, optional badge.
+struct PlanRow: View {
+    let name: String
+    let price: String
+    let detail: String?
+    let badge: String?
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? Theme.ink : Theme.ink.opacity(0.3))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(name).font(.headline)
+                        if let badge {
+                            Text(badge.uppercased()).font(.caption2.weight(.bold)).tracking(0.8)
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .foregroundStyle(.white)
+                                .background(Theme.roseText, in: Capsule())
+                        }
+                    }
+                    if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.ink.opacity(0.65)) }
+                }
+                Spacer(minLength: 8)
+                Text(price).font(.subheadline.weight(.semibold)).multilineTextAlignment(.trailing)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                .strokeBorder(selected ? Theme.ink : Theme.ink.opacity(0.08), lineWidth: selected ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -76,19 +76,20 @@ struct ScoreView: View {
                     .accessibilityLabel("Your brows with their measured outlines")
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Eyebrow(text: String(localized: "Your brow check"))
                     if let score = record.score {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             CountingText(value: Double(shownScore))
-                                .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 72, weight: .semibold, design: .serif).monospacedDigit())
                                 .accessibilityLabel("Symmetry score \(score.value) out of 100")
                             Text("/ 100").font(.title3).foregroundStyle(Theme.ink.opacity(0.6))
                                 .accessibilityHidden(true)
                         }
                     } else {
-                        Text("Score unavailable").font(.title.weight(.bold))
+                        Text("Score unavailable").font(Theme.display(.title))
                         Text("Not enough reliable measurements this time. Try again in even light.")
                     }
-                    Text(ScorePresentation.headline(for: insights)).font(.title3.weight(.semibold))
+                    Text(ScorePresentation.headline(for: insights)).font(Theme.display(.title3))
                     ForEach(insights) { insight in
                         Label(insight.sentence, systemImage: "ruler")
                             .labelStyle(InsightLabelStyle())
@@ -102,7 +103,7 @@ struct ScoreView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Style suggestion").font(.headline)
+                    Eyebrow(text: String(localized: "Style suggestion"))
                     Text("Face shape: \(record.faceShape.title) (approximate — the camera may miss your hairline)")
                         .font(.subheadline)
                     Text("Try \(record.suggestedStyle.title): \(record.suggestedStyle.summary.lowercased()). You can pick a different starting style later.")

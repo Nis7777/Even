@@ -46,7 +46,7 @@ struct BrowMapView: View {
                 .buttonStyle(CameraControlStyle())
             Button("Skip the map") { continueToPicker() }.buttonStyle(CameraControlStyle())
         }
-        .padding(16).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
+        .padding(16).glassCard(radius: 16)
         .padding(24)
     }
 
@@ -124,8 +124,8 @@ struct BrowMapView: View {
                 CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.map = nil; model.resetTo(.home) }
                 Spacer()
             }
-            Text("Your Brow Map").font(.title2.weight(.bold)).foregroundStyle(.white)
-            Text("Lines from the side of your nose through the outer iris and eye corner mark the start, arch and tail. Drag to compare.")
+            Text("Your Brow Map").font(Theme.display(.title2)).foregroundStyle(.white)
+            Text("Start, arch and tail from your own features. Drag to compare.")
                 .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
         }
         .padding(.horizontal, 16).padding(.top, 56).padding(.bottom, 12)

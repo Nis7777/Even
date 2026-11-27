@@ -81,6 +81,9 @@ struct Preferences: Codable, Equatable {
     /// A deliberate shape edit takes precedence over later quiz suggestions.
     var styleChosenByUser = false
     var completedFirstCheck = false
+    /// The quiz was shown (finished or skipped), so "See my map" no longer routes through it.
+    /// Optional so stores written before this field existed still decode.
+    var quizOffered: Bool?
     var voiceEnabled = true
     var soundEnabled = true
 

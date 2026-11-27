@@ -50,7 +50,7 @@ struct ScanOverlay: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassCard(radius: 14)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
     }

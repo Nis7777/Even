@@ -175,7 +175,7 @@ final class AppModel {
     }
 
     func continueToMap() {
-        if prefs.quiz.isComplete { go(.map) } else { go(.quiz(next: .map)) }
+        if prefs.quiz.isComplete || prefs.quizOffered == true { go(.map) } else { go(.quiz(next: .map)) }
     }
 
     // MARK: Premium gating

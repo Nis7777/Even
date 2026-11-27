@@ -36,6 +36,7 @@ struct RootView: View {
             Alert(title: Text(alert.text))
         }
         .tint(Theme.roseText)
+        .preferredColorScheme(.light)
     }
 
     private var routeKey: String { String(describing: model.route) }

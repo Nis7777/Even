@@ -91,7 +91,7 @@ struct TouchUpView: View {
 
     private func message(_ text: String) -> some View {
         Text(text).multilineTextAlignment(.center).foregroundStyle(.white)
-            .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            .padding(12).glassCard(radius: 12)
     }
 
     private func onLock(_ g: Int) {

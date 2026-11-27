@@ -25,7 +25,7 @@ struct GrowOutView: View {
                         .padding(.horizontal, 16)
                     Text(fitted ? "Fill inside the outline while your brows grow. No removal." : "Your saved shape couldn't be fitted. Try again in even light.")
                         .multilineTextAlignment(.center).foregroundStyle(.white)
-                        .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(12).glassCard(radius: 12)
                         .padding(.horizontal, 16)
                     Spacer()
                     if let error { Text(error).foregroundStyle(.white).padding(8).background(.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }

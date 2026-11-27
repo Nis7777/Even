@@ -94,15 +94,16 @@ struct ScanView: View {
             OutlineEditor(controller: camera, side: side, onEdit: { edited = true })
                 .id(side)
             VStack(spacing: 10) {
-                VStack(spacing: 4) {
-                    Text(side == .left ? "Check your left brow" : "Check your right brow").font(.headline)
+                VStack(spacing: 6) {
+                    Eyebrow(text: side == .left ? String(localized: "Step 1 of 2") : String(localized: "Step 2 of 2"), light: true)
+                    Text(side == .left ? "Your left brow" : "Your right brow").font(Theme.display(.title3))
                     Text(photoTaken ? "Photo taken — you can bring the phone closer now. Drag the dots onto the edge of your hairs."
                                     : "Drag the dots onto the edge of your hairs.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white)
                 .padding(12)
-                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .glassCard(radius: 14)
                 .padding(.horizontal, 40).padding(.top, 60)
                 Spacer()
                 HStack(spacing: 10) {
@@ -131,7 +132,7 @@ struct ScanView: View {
         }
         .foregroundStyle(.white)
         .padding(16)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassCard(radius: 16)
         .padding(.horizontal, 24)
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.top, 70)
@@ -218,7 +219,8 @@ struct ScanSetupCard: View {
                         .resizable().scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .accessibilityHidden(true)
-                    Text("Before you start").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Eyebrow(text: String(localized: "Brow check"))
+                    Text("Before you start").font(Theme.display(.title)).accessibilityAddTraits(.isHeader)
                     setupRow("iphone", String(localized: "Hold your phone at eye height, about 30–40 cm away."))
                     setupRow("sun.max", String(localized: "Face even light, like a window. Avoid a bright light behind you."))
                     setupRow("scissors", String(localized: "Pull hair and glasses away from your brows and forehead."))
@@ -278,7 +280,7 @@ struct ManualPlacementView: View {
                 VStack(spacing: 10) {
                     Text("Drag the dots to the start, arch and tail of each brow.")
                         .font(.headline).multilineTextAlignment(.center)
-                        .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(12).glassCard(radius: 12)
                         .foregroundStyle(.white)
                     Spacer()
                     ForEach(Side.allCases) { side in
@@ -287,7 +289,7 @@ struct ManualPlacementView: View {
                             Slider(value: $thickness[side.engineIndex], in: 6...30)
                         }
                         .padding(.horizontal, 12)
-                        .background(.black.opacity(0.45), in: Capsule())
+                        .glassCapsule()
                     }
                     if failed {
                         Text("Those points couldn't be placed on your face. Adjust them and try again.")

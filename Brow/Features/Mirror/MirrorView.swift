@@ -32,7 +32,7 @@ struct MirrorView: View {
                     if session != nil {
                         Text("Paused — hold still to continue. Your step is kept.")
                             .font(.subheadline).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.55), in: Capsule()).padding(.bottom, 40)
+                            .padding(10).glassCapsule().padding(.bottom, 40)
                     }
                 }
             }
@@ -98,7 +98,7 @@ struct MirrorView: View {
             topControls
             Spacer()
             Text("Does the outline sit on your brows?").font(.headline).foregroundStyle(.white)
-                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                .padding(12).glassCard(radius: 12)
             HStack {
                 Button("Refit") { fitState = .waiting; camera.recalibrate() }.buttonStyle(CameraControlStyle())
                 Button("Yes, start") { fitState = .ready; narrate() }.buttonStyle(CameraControlStyle())
@@ -113,7 +113,7 @@ struct MirrorView: View {
             Spacer()
             Text("Your saved shape couldn't be fitted to this scan. Face the phone in even light and try again, or redesign your shape.")
                 .multilineTextAlignment(.center).foregroundStyle(.white)
-                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                .padding(12).glassCard(radius: 12)
             HStack {
                 Button("Try again") { fitState = .waiting; camera.recalibrate() }.buttonStyle(CameraControlStyle())
                 Button("Redesign") { model.go(.picker, replace: true) }.buttonStyle(CameraControlStyle())
@@ -182,7 +182,7 @@ struct MirrorView: View {
             .foregroundStyle(.white)
             .padding(14)
             .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .glassCard(radius: 16)
             .padding(.horizontal, 16)
             .id(session.token)
             .transition(.opacity)

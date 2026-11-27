@@ -90,7 +90,7 @@ struct ShapePickerView: View {
             }
             .pickerStyle(.segmented)
             .frame(width: 160)
-            .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            .glassCard(radius: 8)
             Spacer()
             CameraIconButton(title: String(localized: "Save shape"), symbol: "bookmark") {
                 model.require(.saveShape) { showSave = true }
@@ -140,7 +140,7 @@ struct ShapePickerView: View {
             }
         }
         .padding(14)
-        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassCard(radius: 20)
         .padding(.horizontal, 10).padding(.bottom, 20)
     }
 

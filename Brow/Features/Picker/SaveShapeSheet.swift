@@ -123,7 +123,7 @@ struct SalonCaptureView: View {
                         VStack(spacing: 12) {
                             Text(side == .left ? "Check your left brow" : "Check your right brow")
                                 .font(.headline).foregroundStyle(.white)
-                                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(12).glassCard(radius: 12)
                                 .padding(.top, 60)
                             Spacer()
                             Button(side == .left ? "Looks right · Next brow" : "Looks right · Save") {
@@ -141,13 +141,13 @@ struct SalonCaptureView: View {
                             Label(camera.stillRetry ? "Hold still a moment longer" : "Keep looking at the phone · taking a sharp photo",
                                   systemImage: "camera.aperture")
                                 .font(.headline).foregroundStyle(.white).multilineTextAlignment(.center)
-                                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(12).glassCard(radius: 12)
                                 .padding(.horizontal, 24)
                         }
                         Spacer()
                         Text(saved ? "Salon shape saved" : "This is your shape as it is now.")
                             .font(.headline).foregroundStyle(.white)
-                            .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                            .padding(12).glassCard(radius: 12)
                         if let error { Text(error).foregroundStyle(.white).padding(8).background(.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }
                         if !saved {
                             Button("Check and save") { startReview() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
