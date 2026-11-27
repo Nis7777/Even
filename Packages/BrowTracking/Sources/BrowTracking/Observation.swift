@@ -17,7 +17,8 @@ struct Luma {
 }
 
 enum Observe {
-    static let samples = 9
+    /// Points per brow edge. More columns let the outline follow the real brow curve.
+    static let samples = 13
     static func rings(_ buffer: CVPixelBuffer, _ luma: Luma) -> [[V2]?] {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: luma.clockwise ? .right : .left,options:[:])
@@ -67,7 +68,7 @@ enum Observe {
                 top.append(V2(x,center+Float(a-radius)))
                 bottom.append(V2(x,center+Float(b-radius)))
             }
-            guard top.compactMap({ $0 }).count >= samples-2,
+            guard top.compactMap({ $0 }).count >= samples - samples/4,
                   let filledTop = fillGaps(top, xs), let filledBottom = fillGaps(bottom, xs) else { return nil }
             var top2 = filledTop, bottom2 = filledBottom
             if xMean(sorted) < Float(luma.height)*Float(box.midX) { top2.reverse(); bottom2.reverse() }

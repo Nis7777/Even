@@ -115,3 +115,27 @@ func metrics(_ ring: [V3]) -> [Float] {
     return [abs(centers[0].x), rises[peak], simd_dot(centers[peak]-centers[0],axis), tail, widths[widths.count/2]].map { $0*1000 }
 }
 
+/// Closed centripetal Catmull–Rom curve through `p`, sampled `steps` times per segment. Passes through
+/// every contour point, so geometry is unchanged at the samples; only the drawing between them is smooth.
+func smoothClosed(_ p: [CGPoint], steps: Int = 6) -> [CGPoint] {
+    let n = p.count
+    guard n > 3, steps > 1 else { return p }
+    func knot(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGFloat { t + max(1e-3, sqrt(hypot(b.x-a.x, b.y-a.y))) }
+    func mix(_ a: CGPoint, _ b: CGPoint, _ ta: CGFloat, _ tb: CGFloat, _ t: CGFloat) -> CGPoint {
+        let w = (t-ta)/(tb-ta)
+        return CGPoint(x: a.x + (b.x-a.x)*w, y: a.y + (b.y-a.y)*w)
+    }
+    var out = [CGPoint]()
+    out.reserveCapacity(n*steps)
+    for i in 0..<n {
+        let p0 = p[(i-1+n)%n], p1 = p[i], p2 = p[(i+1)%n], p3 = p[(i+2)%n]
+        let t0: CGFloat = 0, t1 = knot(p0,p1,t0), t2 = knot(p1,p2,t1), t3 = knot(p2,p3,t2)
+        for s in 0..<steps {
+            let t = t1 + (t2-t1)*CGFloat(s)/CGFloat(steps)
+            let a1 = mix(p0,p1,t0,t1,t), a2 = mix(p1,p2,t1,t2,t), a3 = mix(p2,p3,t2,t3,t)
+            let b1 = mix(a1,a2,t0,t2,t), b2 = mix(a2,a3,t1,t3,t)
+            out.append(mix(b1,b2,t1,t2,t))
+        }
+    }
+    return out
+}

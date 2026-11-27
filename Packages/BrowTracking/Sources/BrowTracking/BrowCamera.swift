@@ -343,9 +343,10 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         ctx.saveGState(); defer { ctx.restoreGState() }; ctx.concatenate(t)
         UIImage(cgImage:p.image).draw(in:CGRect(x:0,y:0,width:CGFloat(p.image.width),height:CGFloat(p.image.height)))
         for (i,ring) in p.rings.enumerated() where !ring.isEmpty {
+            // Smooth curve through the pinned points instead of straight segments.
+            let curve = smoothClosed(ring.map { CGPoint(x:CGFloat($0.x),y:CGFloat($0.y)) })
             let path = UIBezierPath()
-            for (j,v) in ring.enumerated() {
-                let pt = CGPoint(x:CGFloat(v.x),y:CGFloat(v.y))
+            for (j,pt) in curve.enumerated() {
                 if j == 0 { path.move(to:pt) } else { path.addLine(to:pt) }
             }
             path.close()

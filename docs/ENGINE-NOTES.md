@@ -37,3 +37,8 @@
 * `savedProfile().measured` is now the automatic reference; `restore()`/`adoptVerifiedBaseline()` register automatic-to-automatic and then apply the saved/corrected contour.
 * New `adoptVerifiedBaseline(_:)`: the app stores the verified outline from the scan and adopts it on the next fresh lock in the map, picker and mirror, so they start from the corrected brows.
 * Editor: Start / Arch / Tail labelled points (Arch is the highest point of the top edge), Thinner/Thicker (1 pt per tap, tapered), zoom 1.2–3×, half-point arrow nudges. The separate top/bottom dots were removed.
+
+## Outline detail and editor v3 (27 Nov, night)
+* `Observe.samples` 9 → 13 points per edge (up to a quarter of columns may be interpolated). Profiles saved with 9-point shapes fail registration and ask for a refit.
+* Live drawing, stills, exports and the welcome art use the same closed centripetal Catmull–Rom curve through the contour points (geometry unchanged at the points).
+* Editor: six independent points — start top, start bottom, top middle, arch, under arch, tail (tail moves both end points). Pinch to zoom (1–3×), tap to select, 0.5 pt arrow nudges, Thinner/Thicker.

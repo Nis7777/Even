@@ -93,13 +93,13 @@ struct ScanView: View {
             VStack(spacing: 10) {
                 VStack(spacing: 4) {
                     Text(side == .left ? "Check your left brow" : "Check your right brow").font(.headline)
-                    Text("The frame is frozen, so you can bring the phone closer. Drag Start, Arch and Tail onto the ends and the highest point of your brow, then use Thinner or Thicker until the line hugs the hairs.")
+                    Text("Drag the dots onto the edge of your hairs.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white)
                 .padding(12)
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.horizontal, 16).padding(.top, 60)
+                .padding(.horizontal, 40).padding(.top, 60)
                 Spacer()
                 HStack(spacing: 10) {
                     Button { restartScan() } label: { Label("Rescan", systemImage: "arrow.clockwise") }

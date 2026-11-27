@@ -93,7 +93,7 @@ struct PortraitWipe: View {
             layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * reveal, height: size.height)))
             for ring in StudioPortraitArt.brows {
                 var path = Path()
-                path.addLines(ring.map { CGPoint(x: rect.minX + $0.x * scale, y: rect.minY + $0.y * scale) })
+                path.addLines(Spline.closed(ring.map { CGPoint(x: rect.minX + $0.x * scale, y: rect.minY + $0.y * scale) }))
                 path.closeSubpath()
                 layer.fill(path, with: .color(Color(red: 0.22, green: 0.15, blue: 0.12).opacity(0.18)))
                 layer.stroke(path, with: .color(.black.opacity(0.6)), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
