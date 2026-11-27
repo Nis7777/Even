@@ -31,6 +31,9 @@ private struct Packet {
     var trueView = true
     /// Sharpest calibration frame of this fit (present once locked).
     var sharpest: (image: CGImage, mesh: FaceFrame)? = nil
+    /// Automatically detected outline used for registration and live confirmation (differs from
+    /// `baseline` once the wearer has corrected the outline).
+    var reference: BrowShape? = nil
 }
 
 /// Main-thread API. Mount one instance in a UIViewRepresentable. AR and Vision run on the serial worker.
@@ -103,7 +106,7 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             let rings = shape.sides.map { side in side.compactMap { $0.point(best.mesh.vertices).map(best.mesh.project) } }
             if rings.allSatisfy({ $0.count == Observe.samples*2 }) {
                 p = Packet(image:best.image,rings:rings,strays:[],result:p.result,mesh:best.mesh,baseline:p.baseline,
-                           trueView:p.trueView,sharpest:p.sharpest)
+                           trueView:p.trueView,sharpest:p.sharpest,reference:p.reference)
                 packet = p
                 setNeedsDisplay()
             }
@@ -159,7 +162,8 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         let values = shape.sides.map { side in metrics(side.compactMap { $0.point(mesh.vertices) }) }
         guard values.allSatisfy({ $0.count == 5 && $0.allSatisfy(\.isFinite) }) else { return nil }
         let measured = BrowMeasurements(left: values[0], right: values[1])
-        worker.async { self.tracking.manual(shape, measured, identity: mesh.anchorID) }
+        let reference = p.reference ?? p.baseline
+        worker.async { self.tracking.manual(shape, measured, identity: mesh.anchorID, reference: reference) }
         editing = false
         return measured
     }
@@ -187,7 +191,7 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         var rings = packet.rings; rings[side.rawValue][index] = candidate
         let r = packet.result
         let updated = TrackingResult(state:r.state,progress:r.progress,visibleSides:r.visibleSides,measurements:r.measurements,shape:shape,residualPixels:r.residualPixels)
-        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline,trueView:packet.trueView,sharpest:packet.sharpest)
+        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline,trueView:packet.trueView,sharpest:packet.sharpest,reference:packet.reference)
         self.packet = packet
         useShape(shape); setNeedsDisplay()
     }
@@ -228,6 +232,8 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         useShape(updated)
     }
     func adoptMap(_ shape: BrowShape) { designBase = shape; useShape(shape) }
+    /// Automatic outline of the current fit, used for registration comparisons.
+    func referenceShape() -> BrowShape? { packet?.reference ?? packet?.baseline }
     func lockedFrame() -> (FaceFrame,BrowShape,BrowShape,CGImage)? {
         guard let p = packet, p.result.state == .locked, let mesh = p.mesh, let base = p.baseline,
               let shape = p.result.shape else { return nil }
@@ -277,7 +283,8 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         result.diagnostics = "trueView \(trueView) geometryAgrees \(mesh.wearerLeftOnImageRight == trueView) rotate \(clockwise ? "right" : "left")"
         output = FrameOutput(rings:output.rings,strays:output.strays,result:result)
         let best = tracking.base == nil ? nil : tracking.sharpest.map { (image: $0.image, mesh: $0.mesh) }
-        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base,trueView:trueView,sharpest:best),state: output.result.state)
+        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base,
+                       trueView:trueView,sharpest:best,reference:tracking.reference ?? tracking.base),state: output.result.state)
     }
     private func display(_ next: Packet?, state: TrackingState) {
         deliveryLock.lock()
@@ -291,11 +298,12 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             self.pending = nil; self.deliveryScheduled = false
             self.deliveryLock.unlock()
             guard self.running, let (next,state) = item else { return }
+            if self.editing { return }
             if next?.baseline == nil { self.designBase = nil }
             if let next { self.imageIsTrueView = next.trueView }
-            if self.editing, next?.mesh?.anchorID == self.packet?.mesh?.anchorID,
-               state == .locked || state == .obscured || state == .holdStill || state == .turnSlowly { return }
-            self.editing = false
+            // A frozen frame carries its own image, mesh and contour, so editing never depends on live
+            // tracking: moving the phone closer or losing the face does not cancel it.
+            if self.editing { return }
             self.packet = next; self.setNeedsDisplay()
             if let next { self.onUpdate?(next.result) } else { self.publish(state) }
         }

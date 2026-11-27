@@ -40,6 +40,7 @@ struct TouchUpView: View {
             }
         }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
+        .onAppear { if camera.isLocked { onLock(camera.lockGeneration) } }
         .onChange(of: camera.isLocked) { _, locked in if !locked { highlights = [] } }
         .confirmationDialog("Replace your touch-up baseline?", isPresented: $confirmReplace, titleVisibility: .visible) {
             Button("Replace baseline", role: .destructive) { saveBaseline() }

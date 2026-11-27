@@ -44,6 +44,7 @@ struct GrowOutView: View {
             }
         }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
+        .onAppear { if camera.isLocked { onLock(camera.lockGeneration) } }
         .sheet(item: $capture) { c in
             CapturePreview(image: c.image, save: { save(c) }, discard: { capture = nil })
         }

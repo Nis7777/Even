@@ -30,3 +30,10 @@
 * Salon capture saves while the checked frame is still frozen, so the stored contour is exactly the verified one; `measured` stays the automatic base so later `restore()` compares like with like.
 * **Sharpest frame:** every accepted calibration sample is scored by brow-region Laplacian variance × a frontal-pose factor (−30 % at the 12° yaw limit). `beginEditing(sharpest: true)` freezes the review on that frame, with the base contour projected through that frame's own mesh, so the still, the contour and the mesh are from the same instant. Used by the scan review and salon capture; picker fine-tuning freezes the current frame.
 * Possible next step (needs device testing): `ARSession.captureHighResolutionFrame` if the face-tracking configuration supports it.
+
+## Review independent of live tracking; corrections carried forward (27 Nov, night)
+* While editing, the engine ignores live packets entirely. The frozen packet holds its own image, mesh and contour, so bringing the phone close (which can drop face tracking) no longer cancels the review.
+* `Tracker.reference` keeps the automatic outline after the wearer corrects `base`. Live confirmation and profile registration compare against the reference, so an intentional correction never reads as a tracking error.
+* `savedProfile().measured` is now the automatic reference; `restore()`/`adoptVerifiedBaseline()` register automatic-to-automatic and then apply the saved/corrected contour.
+* New `adoptVerifiedBaseline(_:)`: the app stores the verified outline from the scan and adopts it on the next fresh lock in the map, picker and mirror, so they start from the corrected brows.
+* Editor: Start / Arch / Tail labelled points (Arch is the highest point of the top edge), Thinner/Thicker (1 pt per tap, tapered), zoom 1.2–3×, half-point arrow nudges. The separate top/bottom dots were removed.

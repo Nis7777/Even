@@ -59,6 +59,11 @@ struct BrowMapView: View {
             guard !working, camera.hasFit, camera.lockGeneration > handledLock else { return }
             handledLock = camera.lockGeneration
             working = true
+            // Map from the wearer-verified outline when one exists.
+            if model.adoptVerifiedIfNeeded() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { tryCompute(attempt: 1) }
+                return
+            }
         }
         guard camera.isLocked, let before = camera.camera.snapshot(), let lines = camera.camera.mappingLines(apply: true) else {
             if attempt < 12 && camera.hasFit {

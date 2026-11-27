@@ -119,7 +119,7 @@ struct SalonCaptureView: View {
             LockGate(controller: camera) {
                 if let side = reviewing {
                     ZStack {
-                        OutlineEditor(controller: camera, side: side, onStale: { stopReview() }).id(side)
+                        OutlineEditor(controller: camera, side: side).id(side)
                         VStack(spacing: 12) {
                             Text(side == .left ? "Check your left brow" : "Check your right brow")
                                 .font(.headline).foregroundStyle(.white)
@@ -155,10 +155,13 @@ struct SalonCaptureView: View {
                 VStack { HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }.padding(16); Spacer() }
             }
         }
-        .onChange(of: camera.lockGeneration) { _, g in
-            // Remeasure the actual boundary: show the measured shape with no style applied.
-            if g > handled { handled = g; camera.camera.useShape(nil) }
-        }
+        .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
+        .onAppear { if camera.isLocked { onLock(camera.lockGeneration) } }
+    }
+
+    /// Remeasure the actual boundary: show the measured shape with no style applied.
+    private func onLock(_ g: Int) {
+        if g > handled { handled = g; camera.camera.useShape(nil) }
     }
 
     private func startReview() {

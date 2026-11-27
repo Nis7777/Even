@@ -37,7 +37,10 @@ struct MirrorView: View {
                 }
             }
         }
-        .onAppear(perform: setup)
+        .onAppear {
+            setup()
+            if camera.isLocked { onLock(camera.lockGeneration) }
+        }
         .onDisappear { voice.stop(); camera.camera.enableStrayFinder(false) }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
         .onChange(of: camera.hasFit) { _, fit in
@@ -70,7 +73,8 @@ struct MirrorView: View {
             fitState = camera.camera.restore(revision.engineProfile) ? .confirm : .failed
             camera.camera.fillColor = profile.shade.map { $0.uiColor.withAlphaComponent($0.intensity) }
         } else {
-            camera.apply(prefs.design)
+            let delay = model.adoptVerifiedIfNeeded() ? 0.5 : 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { camera.apply(prefs.design) }
             fitState = .confirm
         }
         camera.camera.activeSide = session?.activeSide?.engine

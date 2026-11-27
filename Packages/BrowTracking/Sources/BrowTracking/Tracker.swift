@@ -32,6 +32,8 @@ final class Tracker {
 
     var target: BrowShape? { didSet { filters = [[],[]] } }
     private(set) var base: BrowShape?
+    /// Automatic outline kept for live confirmation after the wearer corrects `base`.
+    private(set) var reference: BrowShape?
     private var measurement: BrowMeasurements?
     private var identity: UUID?
     private var holds = [[[V3]]]()
@@ -54,16 +56,16 @@ final class Tracker {
 
     func reset() {
         target = nil
-        base = nil; measurement = nil; identity = nil; holds = []
+        base = nil; reference = nil; measurement = nil; identity = nil; holds = []
         lastVision = -.infinity; badSince = nil; failingSince = nil; lastHint = nil
         previousPosition = nil; previousRotation = nil
         valid = [false,false]; residuals = [nil,nil]; turned = [false,false]; lastSeen = [-.infinity,-.infinity]
         filters = [[],[]]; previousCandidates = [[],[]]; stableCandidates = [[],[]]
         sharpest = nil
     }
-    func manual(_ shape: BrowShape, _ values: BrowMeasurements, identity id: UUID) {
+    func manual(_ shape: BrowShape, _ values: BrowMeasurements, identity id: UUID, reference ref: BrowShape? = nil) {
         guard identity == id else { return }
-        base = shape; target = nil; measurement = values
+        base = shape; reference = ref; target = nil; measurement = values
         holds = []; valid = [false,false]; turned = [false,false]
         badSince = nil; lastVision = -.infinity; lastSeen = [-.infinity,-.infinity]
         sharpest = nil
@@ -154,7 +156,9 @@ final class Tracker {
         var rings = [[V2]](), dots = [V2]()
         for side in 0..<2 {
             if observing {
-                let original = base.sides[side].compactMap { $0.point(mesh.vertices).map(mesh.project) }
+                // Confirm tracking against the automatic outline: a wearer's correction is intentional,
+                // so it must not read as a tracking error.
+                let original = (reference ?? base).sides[side].compactMap { $0.point(mesh.vertices).map(mesh.project) }
                 if let live = obs[side], live.count == original.count {
                     let errors = zip(live,original).map { simd_distance($0.0,$0.1) }.sorted()
                     let residual = errors[errors.count*4/5]

@@ -7,7 +7,6 @@ struct ScanView: View {
     @State private var stage: Stage = .setup
     @State private var handledLock = 0
     @State private var edited = false
-    @State private var lostDuringReview = false
 
     enum Stage: Equatable { case setup, live, manual, review(Side) }
 
@@ -31,14 +30,7 @@ struct ScanView: View {
         .onChange(of: camera.state) { _, state in
             if state == .permissionDenied { model.go(.permissionDenied, replace: true) }
             if state == .unsupported { model.go(.unsupported, replace: true) }
-            // Losing the face while the frame is frozen ends the review; the fit must be redone.
-            if case .review = stage, !camera.camera.isEditing, !camera.hasFit {
-                resetView(); stage = .live; lostDuringReview = true
-            }
         }
-        .alert("Tracking was lost", isPresented: $lostDuringReview) {
-            Button("OK", role: .cancel) {}
-        } message: { Text("Hold still again for a moment and we'll pick up from there.") }
     }
 
     private var live: some View {
@@ -96,13 +88,12 @@ struct ScanView: View {
 
     private func review(_ side: Side) -> some View {
         ZStack {
-            OutlineEditor(controller: camera, side: side, onStale: { resetView(); stage = .live; lostDuringReview = true },
-                          onEdit: { edited = true })
+            OutlineEditor(controller: camera, side: side, onEdit: { edited = true })
                 .id(side)
             VStack(spacing: 10) {
                 VStack(spacing: 4) {
                     Text(side == .left ? "Check your left brow" : "Check your right brow").font(.headline)
-                    Text("The outline should hug the hairs, not the skin around them. Drag a dot to correct it.")
+                    Text("The frame is frozen, so you can bring the phone closer. Drag Start, Arch and Tail onto the ends and the highest point of your brow, then use Thinner or Thicker until the line hugs the hairs.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white)
@@ -154,6 +145,8 @@ struct ScanView: View {
         // Capture the frozen frame with its exact (possibly corrected) projection, then adopt it.
         resetView()
         guard var frame = camera.freeze() else { restartScan(); return }
+        // Keep the wearer-verified outline so the map and picker start from it, not a fresh guess.
+        model.verifiedRegistration = camera.camera.savedProfile()
         if edited {
             guard let m = camera.camera.commitEditedBaseline(), m.left.count == 5, m.right.count == 5 else { restartScan(); return }
             frame = FrozenFrame(image: frame.image, contours: frame.contours,

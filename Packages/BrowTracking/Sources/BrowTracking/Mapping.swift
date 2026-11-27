@@ -8,37 +8,57 @@ public struct SavedBrowProfile: Codable {
 }
 
 extension BrowCamera {
-    /// Save the neutral registration along with the edited pins for the next session.
+    /// Save the neutral registration (the automatic outline) along with the edited or designed pins.
     public func savedProfile() -> SavedBrowProfile? {
         guard let (mesh,base,shape,_) = lockedFrame(), !mesh.vertices.isEmpty else { return nil }
-        return SavedBrowProfile(measured:base,designed:shape)
+        return SavedBrowProfile(measured:referenceShape() ?? base,designed:shape)
     }
 
-    /// Reapply design offsets to newly detected neutral brows, then pin on the current surface.
-    @discardableResult public func restore(_ profile: SavedBrowProfile) -> Bool {
-        guard let (mesh,base,_,_) = lockedFrame(),
-              profile.measured.version == base.version, profile.designed.version == base.version,
-              profile.measured.sides.count == 2, profile.designed.sides.count == 2 else { return false }
-        var next = base
+    /// Register a saved profile to the current fit: one bounded translation per side between the
+    /// saved and current automatic outlines, applied to the saved design and re-pinned.
+    private func registered(_ profile: SavedBrowProfile) -> (FaceFrame,BrowShape)? {
+        guard let (mesh,base,_,_) = lockedFrame() else { return nil }
+        let current = referenceShape() ?? base
+        guard profile.measured.version == current.version, profile.designed.version == current.version,
+              profile.measured.sides.count == 2, profile.designed.sides.count == 2, current.sides.count == 2 else { return nil }
+        var next = current
         for s in 0..<2 {
-            let n = base.sides[s].count
-            guard profile.measured.sides[s].count == n, profile.designed.sides[s].count == n else { return false }
+            let n = current.sides[s].count
+            guard profile.measured.sides[s].count == n, profile.designed.sides[s].count == n else { return nil }
             // Fit one bounded translation per side. Per-point matching would deform a
             // saved salon outline into the newly grown outline and erase its history.
             var shift = V3.zero
             for i in 0..<n {
                 guard let src = profile.measured.sides[s][i].point(mesh.vertices),
-                      let current = base.sides[s][i].point(mesh.vertices) else { return false }
-                shift += (current-src)/Float(n)
+                      let now = current.sides[s][i].point(mesh.vertices) else { return nil }
+                shift += (now-src)/Float(n)
             }
-            guard simd_length(shift)<0.005 else { return false }
+            guard simd_length(shift)<0.005 else { return nil }
             for i in 0..<n {
                 guard let dst = profile.designed.sides[s][i].point(mesh.vertices),
-                      let pin = mesh.pin(mesh.project(dst+shift)) else { return false }
+                      let pin = mesh.pin(mesh.project(dst+shift)) else { return nil }
                 next.sides[s][i] = pin
             }
         }
+        return (mesh,next)
+    }
+
+    /// Reapply design offsets to newly detected neutral brows, then pin on the current surface.
+    @discardableResult public func restore(_ profile: SavedBrowProfile) -> Bool {
+        guard let (_,next) = registered(profile) else { return false }
         useShape(next); return true
+    }
+
+    /// Make a wearer-verified outline from an earlier capture the measured baseline of this fit
+    /// (so mapping and styling start from the corrected brows). Returns the measurements in mm.
+    @discardableResult public func adoptVerifiedBaseline(_ profile: SavedBrowProfile) -> BrowMeasurements? {
+        guard let (mesh,next) = registered(profile) else { return nil }
+        let values = next.sides.map { side in metrics(side.compactMap { $0.point(mesh.vertices) }) }
+        guard values.allSatisfy({ $0.count == 5 }) else { return nil }
+        let measured = BrowMeasurements(left:values[0],right:values[1])
+        let reference = referenceShape()
+        worker.async { self.tracking.manual(next,measured,identity:mesh.anchorID,reference:reference) }
+        return measured
     }
 
     /// Return the three guide segments per side in view points and optionally apply the

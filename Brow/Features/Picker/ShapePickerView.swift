@@ -24,7 +24,7 @@ struct ShapePickerView: View {
         LockGate(controller: camera) {
             ZStack {
                 if fineTuning {
-                    OutlineEditor(controller: camera, side: editingSide, onStale: { staleEdit = true; fineTuning = false; unzoom() })
+                    OutlineEditor(controller: camera, side: editingSide)
                         .id(editingSide)
                 }
                 VStack(spacing: 0) {
@@ -50,12 +50,10 @@ struct ShapePickerView: View {
             design = model.prefs.design
             if !premium && !design.style.isFree { design.style = .natural }
             if let s = model.scan.flatMap({ StillAnalysis.browShade($0.frame.image, contours: $0.frame.contours) }) { shade = s }
+            if camera.isLocked { onLock(camera.lockGeneration) }
         }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
         .onChange(of: editingSide) { _, side in if fineTuning { camera.camera.activeSide = side.engine } }
-        .onChange(of: camera.state) { _, state in
-            if fineTuning && !camera.hasFit { camera.camera.endEditing(); fineTuning = false; staleEdit = true; unzoom() }
-        }
         .sheet(isPresented: $showSave) { SaveShapeSheet(design: design, shade: fillOn ? shade : nil) }
         .alert("Tracking was interrupted", isPresented: $staleEdit) {
             Button("OK", role: .cancel) {}
@@ -68,8 +66,12 @@ struct ShapePickerView: View {
         if model.scan == nil, let frame = camera.freeze(), let s = StillAnalysis.browShade(frame.image, contours: frame.contours) {
             shade = s
         }
-        apply()
-        if tiles.isEmpty { generateTiles() }
+        // Start from the wearer-verified outline when one exists; give the engine a moment to adopt it.
+        let delay = model.adoptVerifiedIfNeeded() ? 0.5 : 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            apply()
+            if tiles.isEmpty { generateTiles() }
+        }
     }
 
     private func apply() {

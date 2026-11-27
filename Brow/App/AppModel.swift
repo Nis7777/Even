@@ -73,6 +73,9 @@ final class AppModel {
 
     var scan: ScanSession?
     var map: BrowMapSnapshot?
+    /// Wearer-verified outline from the latest scan (automatic registration + corrected contour).
+    var verifiedRegistration: SavedBrowProfile?
+    @ObservationIgnored private var adoptedGeneration = -1
     /// Profile to open after a notification tap.
     var focusedProfileID: UUID?
 
@@ -140,7 +143,7 @@ final class AppModel {
         guard CameraController.hasTrueDepth || camera.fixtureMode else { go(.unsupported); return }
         switch CameraController.permission {
         case .denied, .restricted: go(.permissionDenied)
-        default: map = nil; go(.scan)
+        default: map = nil; verifiedRegistration = nil; go(.scan)
         }
     }
 
@@ -162,6 +165,13 @@ final class AppModel {
         store.updatePreferences { $0.completedFirstCheck = true }
         go(.score)
         return true
+    }
+
+    /// On a fresh lock, make the verified outline the measured baseline once. Returns true if adopted.
+    func adoptVerifiedIfNeeded() -> Bool {
+        guard let registration = verifiedRegistration, camera.isLocked, camera.lockGeneration != adoptedGeneration else { return false }
+        adoptedGeneration = camera.lockGeneration
+        return camera.camera.adoptVerifiedBaseline(registration) != nil
     }
 
     func continueToMap() {
@@ -205,7 +215,7 @@ final class AppModel {
     func eraseEverything() {
         reminders.cancelAll()
         store.eraseAll()
-        scan = nil; map = nil
+        scan = nil; map = nil; verifiedRegistration = nil
         TempFiles.cleanAll()
         resetTo(.welcome)
     }
