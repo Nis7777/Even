@@ -70,6 +70,7 @@ final class QuizAndGuideTests: XCTestCase {
 
     func testRemovalSuppression() {
         XCTAssertTrue(answers().removalAllowed)
+        XCTAssertFalse(QuizAnswers().removalAllowed, "Skipped quiz must not unlock removal")
         XCTAssertFalse(answers(goal: .growOut).removalAllowed)
         XCTAssertFalse(answers(history: .overPlucked).removalAllowed)
         XCTAssertFalse(answers(method: .makeupOnly).removalAllowed)

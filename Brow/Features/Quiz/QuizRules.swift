@@ -179,7 +179,9 @@ struct QuizAnswers: Codable, Equatable {
     // MARK: Derived defaults (recomputed whenever an answer changes)
 
     /// Over-plucked history, grow-out goal and makeup-only method all suppress removal everywhere.
+    /// Removal also stays off until method and history are known (e.g. after skipping the quiz).
     var removalAllowed: Bool {
+        method != nil && history != nil &&
         goal != .growOut && history != .overPlucked && method != .makeupOnly
     }
     var isGrowOut: Bool { goal == .growOut }
