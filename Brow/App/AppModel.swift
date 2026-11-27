@@ -151,7 +151,8 @@ final class AppModel {
             alert = .lowConfidence; return false
         }
         let confidence = metrics.confidence()
-        guard confidence >= scoreConfig.minimumConfidence else { alert = .lowConfidence; return false }
+        // A wearer-verified outline is accepted even when the automatic edge confirmation was weak.
+        guard confidence >= scoreConfig.minimumConfidence || frame.userVerified else { alert = .lowConfidence; return false }
         let score = ScoreEngine.score(differences: metrics.differences, config: scoreConfig)
         let shape = StillAnalysis.faceShape(frame.image)
         let suggested = prefs.quiz.suggestedStyle ?? shape.suggestedStyle

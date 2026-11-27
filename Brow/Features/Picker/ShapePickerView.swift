@@ -23,11 +23,20 @@ struct ShapePickerView: View {
     var body: some View {
         LockGate(controller: camera) {
             ZStack {
-                if fineTuning { HandleEditor(controller: camera, side: editingSide, onStale: { staleEdit = true; fineTuning = false }) }
+                if fineTuning {
+                    OutlineEditor(controller: camera, side: editingSide, onStale: { staleEdit = true; fineTuning = false; unzoom() })
+                        .id(editingSide)
+                }
                 VStack(spacing: 0) {
                     topBar
                     Spacer()
-                    panel
+                    if fineTuning {
+                        Button("Done") { fineTuning = false; toggleEditing() }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .padding(.horizontal, 24).padding(.bottom, 36)
+                    } else {
+                        panel
+                    }
                 }
             }
         }
@@ -43,8 +52,9 @@ struct ShapePickerView: View {
             if let s = model.scan.flatMap({ StillAnalysis.browShade($0.frame.image, contours: $0.frame.contours) }) { shade = s }
         }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
+        .onChange(of: editingSide) { _, side in if fineTuning { camera.camera.activeSide = side.engine } }
         .onChange(of: camera.state) { _, state in
-            if fineTuning && !camera.hasFit { camera.camera.endEditing(); fineTuning = false; staleEdit = true }
+            if fineTuning && !camera.hasFit { camera.camera.endEditing(); fineTuning = false; staleEdit = true; unzoom() }
         }
         .sheet(isPresented: $showSave) { SaveShapeSheet(design: design, shade: fillOn ? shade : nil) }
         .alert("Tracking was interrupted", isPresented: $staleEdit) {
@@ -223,10 +233,19 @@ struct ShapePickerView: View {
 
     private func toggleEditing() {
         if fineTuning {
-            if !camera.camera.beginEditing() { fineTuning = false; staleEdit = true }
+            if camera.camera.beginEditing() {
+                camera.camera.activeSide = editingSide.engine
+                camera.camera.zoom = 2.4
+            } else { fineTuning = false; staleEdit = true }
         } else {
             camera.camera.endEditing()
+            unzoom()
         }
+    }
+
+    private func unzoom() {
+        camera.camera.zoom = 1
+        camera.camera.activeSide = nil
     }
 
     private func persistDesign() {
@@ -274,50 +293,5 @@ struct AdjustRow: View {
             Button { set((value + step).clamped(to: range)) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                 .foregroundStyle(.white).accessibilityLabel("Increase \(title)")
         }
-    }
-}
-
-/// Start/apex/tail handles on the frozen editing packet, in view coordinates.
-struct HandleEditor: View {
-    let controller: CameraController
-    let side: Side
-    let onStale: () -> Void
-    @State private var points: [CGPoint] = []
-
-    var body: some View {
-        GeometryReader { _ in
-            ZStack {
-                ForEach(keyIndices, id: \.self) { i in
-                    if points.indices.contains(i) {
-                        Circle().fill(.white).frame(width: 18, height: 18)
-                            .overlay(Circle().stroke(Theme.rose, lineWidth: 3))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                            .position(points[i])
-                            .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
-                                guard controller.hasFit else { onStale(); return }
-                                controller.camera.moveHandle(side: side.engine, index: i, to: g.location)
-                                points = controller.camera.handlePositions(side: side.engine)
-                            })
-                            .accessibilityLabel(label(i))
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .onAppear { points = controller.camera.handlePositions(side: side.engine) }
-        .onChange(of: side) { _, s in points = controller.camera.handlePositions(side: s.engine) }
-    }
-
-    /// Medial start (0), apex near two-thirds along the upper edge, lateral tail.
-    private var keyIndices: [Int] {
-        let n = points.count / 2
-        guard n > 2 else { return [] }
-        return [0, n * 2 / 3, n - 1]
-    }
-
-    private func label(_ i: Int) -> String {
-        let n = points.count / 2
-        let part = i == 0 ? String(localized: "start") : (i == n - 1 ? String(localized: "tail") : String(localized: "arch"))
-        return "\(side.title) \(part)"
     }
 }

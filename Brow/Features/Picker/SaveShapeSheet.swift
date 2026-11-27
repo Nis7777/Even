@@ -104,47 +104,92 @@ struct SaveShapeSheet: View {
 }
 
 /// Fresh calibration of the unedited brows, saved as the salon shape before any style transformation.
+/// The wearer checks each brow on the frozen, zoomed frame and can correct it before saving.
 struct SalonCaptureView: View {
     @Environment(AppModel.self) private var model
     @State private var saved = false
     @State private var error: String?
     @State private var handled = 0
+    @State private var reviewing: Side?
+
+    private var camera: CameraController { model.camera }
 
     var body: some View {
-        LockGate(controller: model.camera) {
-            VStack(spacing: 12) {
-                HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }
-                    .padding(.horizontal, 16)
-                Spacer()
-                Text(saved ? "Salon shape saved" : "This is your shape as it is now.")
-                    .font(.headline).foregroundStyle(.white)
-                    .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-                if let error { Text(error).foregroundStyle(.white).padding(8).background(.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }
-                if !saved {
-                    Button("Save salon shape") { save() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
+        ZStack {
+            LockGate(controller: camera) {
+                if let side = reviewing {
+                    ZStack {
+                        OutlineEditor(controller: camera, side: side, onStale: { stopReview() }).id(side)
+                        VStack(spacing: 12) {
+                            Text(side == .left ? "Check your left brow" : "Check your right brow")
+                                .font(.headline).foregroundStyle(.white)
+                                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.top, 60)
+                            Spacer()
+                            Button(side == .left ? "Looks right · Next brow" : "Looks right · Save") {
+                                if side == .left { focus(.right) } else { save() }
+                            }
+                            .buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24).padding(.bottom, 36)
+                        }
+                    }
+                    .ignoresSafeArea()
                 } else {
-                    Button("Done") { model.resetTo(.home) }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
+                    VStack(spacing: 12) {
+                        HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }
+                            .padding(.horizontal, 16)
+                        Spacer()
+                        Text(saved ? "Salon shape saved" : "This is your shape as it is now.")
+                            .font(.headline).foregroundStyle(.white)
+                            .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        if let error { Text(error).foregroundStyle(.white).padding(8).background(.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }
+                        if !saved {
+                            Button("Check and save") { startReview() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
+                        } else {
+                            Button("Done") { model.resetTo(.home) }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
+                        }
+                    }
+                    .padding(.bottom, 32)
                 }
             }
-            .padding(.bottom, 32)
-        }
-        .overlay(alignment: .topLeading) {
-            if !model.camera.hasFit {
-                CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }.padding(16)
+            if !camera.hasFit {
+                VStack { HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }.padding(16); Spacer() }
             }
         }
-        .onChange(of: model.camera.lockGeneration) { _, g in
+        .onChange(of: camera.lockGeneration) { _, g in
             // Remeasure the actual boundary: show the measured shape with no style applied.
-            if g > handled { handled = g; model.camera.camera.useShape(nil) }
+            if g > handled { handled = g; camera.camera.useShape(nil) }
         }
     }
 
+    private func startReview() {
+        guard camera.camera.beginEditing() else { error = String(localized: "Hold still until your brows are locked."); return }
+        error = nil
+        focus(.left)
+    }
+
+    private func focus(_ side: Side) {
+        camera.camera.activeSide = side.engine
+        camera.camera.zoom = 2.4
+        reviewing = side
+    }
+
+    private func stopReview() {
+        camera.camera.zoom = 1
+        camera.camera.activeSide = nil
+        camera.camera.endEditing()
+        reviewing = nil
+    }
+
+    /// Saved while the verified frame is still frozen, so the stored contour is exactly what was checked.
     private func save() {
+        camera.camera.zoom = 1
+        camera.camera.activeSide = nil
         do {
             let profile = try ProfileSaver.save(model: model, name: String(localized: "Salon shape"), source: .salon,
                                                 design: StyleDesign(), shade: nil, baseline: true)
             model.store.updatePreferences { $0.selectedProfileID = profile.id }
             saved = true
         } catch { self.error = error.localizedDescription }
+        stopReview()
     }
 }

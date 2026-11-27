@@ -23,3 +23,9 @@
 * **Thinner, tighter outline:** stroke 0.75 pt white over a 1.6 pt soft halo; brow band capped at 28 % of brow width and grown toward the darker side, so it no longer spills into the eyelid or brow-bone shadow.
 * **Brow Map:** retries `mappingLines()` for ~3 s on fresh frames before reporting failure.
 * Handle editing is no longer cancelled by a brief `.obscured`.
+
+## Hybrid measurement (27 Nov)
+* New `BrowCamera.commitEditedBaseline()` adopts the outline edited on the frozen frame as the measured baseline and returns recomputed mm measurements (uses the existing `Tracker.manual`). New `isEditing`.
+* The app drives `beginEditing()` → `moveHandle()` with a smooth column fall-off (start/arch/tail move both edges; top/bottom move one edge) → `commitEditedBaseline()`. Engine zoom (2.4×, active side) works on the frozen packet, so editing happens on an enlarged view with the exact projection.
+* Salon capture saves while the checked frame is still frozen, so the stored contour is exactly the verified one; `measured` stays the automatic base so later `restore()` compares like with like.
+* Next precision step (needs device testing): pick the sharpest of the hold frames (brow-region Laplacian variance) for the frozen review, and try `ARSession.captureHighResolutionFrame` if the face configuration supports it.

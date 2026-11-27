@@ -151,8 +151,11 @@ struct FrozenFrame {
     let metrics: NeutralMetrics?
     let viewSnapshot: UIImage?
     let date: Date
+    /// The wearer confirmed or corrected this outline on the frozen, zoomed frame.
+    var userVerified = false
 
     var size: CGSize { CGSize(width: image.width, height: image.height) }
+    func verified() -> FrozenFrame { var f = self; f.userVerified = true; return f }
 
     /// Bounding box around both contours.
     var browBounds: CGRect? {

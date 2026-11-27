@@ -3,28 +3,42 @@ import SwiftUI
 
 struct ScanView: View {
     @Environment(AppModel.self) private var model
-    @State private var showSetup = true
-    @State private var manual = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stage: Stage = .setup
     @State private var handledLock = 0
+    @State private var edited = false
+    @State private var lostDuringReview = false
+
+    enum Stage: Equatable { case setup, live, manual, review(Side) }
 
     private var camera: CameraController { model.camera }
 
     var body: some View {
         ZStack {
-            if showSetup {
-                ScanSetupCard { showSetup = false }
+            switch stage {
+            case .setup:
+                ScanSetupCard { stage = .live }
                     .transition(.opacity)
-            } else if manual {
-                ManualPlacementView(controller: camera) { manual = false }
-            } else {
+            case .manual:
+                ManualPlacementView(controller: camera) { stage = .live }
+            case .review(let side):
+                review(side)
+            case .live:
                 live
             }
         }
-        .onChange(of: camera.lockGeneration) { _, generation in acceptLock(generation) }
+        .onChange(of: camera.lockGeneration) { _, generation in beginReview(generation) }
         .onChange(of: camera.state) { _, state in
             if state == .permissionDenied { model.go(.permissionDenied, replace: true) }
             if state == .unsupported { model.go(.unsupported, replace: true) }
+            // Losing the face while the frame is frozen ends the review; the fit must be redone.
+            if case .review = stage, !camera.camera.isEditing, !camera.hasFit {
+                resetView(); stage = .live; lostDuringReview = true
+            }
         }
+        .alert("Tracking was lost", isPresented: $lostDuringReview) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Hold still again for a moment and we'll pick up from there.") }
     }
 
     private var live: some View {
@@ -37,7 +51,7 @@ struct ScanView: View {
                     #if DEBUG
                     CameraIconButton(title: "Debug overlay", symbol: "ladybug") { camera.debugOverlay.toggle() }
                     #endif
-                    CameraIconButton(title: String(localized: "Setup help"), symbol: "questionmark") { showSetup = true }
+                    CameraIconButton(title: String(localized: "Setup help"), symbol: "questionmark") { stage = .setup }
                 }
                 .padding(.horizontal, 16)
                 Spacer()
@@ -50,7 +64,7 @@ struct ScanView: View {
     @ViewBuilder private var bottomActions: some View {
         VStack(spacing: 10) {
             if stuck {
-                Button { if camera.camera.beginManualPlacement() { manual = true } } label: {
+                Button { if camera.camera.beginManualPlacement() { stage = .manual } } label: {
                     Label("Place brows by hand", systemImage: "hand.point.up.left")
                 }
                 .buttonStyle(CameraControlStyle())
@@ -78,12 +92,86 @@ struct ScanView: View {
         camera.state == .holdStill && camera.cue.symbol == "sun.max" && Date().timeIntervalSince(camera.stateSince) > 6
     }
 
-    private func acceptLock(_ generation: Int) {
-        guard generation > handledLock, camera.isLocked else { return }
+    // MARK: Review on the frozen, zoomed frame
+
+    private func review(_ side: Side) -> some View {
+        ZStack {
+            OutlineEditor(controller: camera, side: side, onStale: { resetView(); stage = .live; lostDuringReview = true },
+                          onEdit: { edited = true })
+                .id(side)
+            VStack(spacing: 10) {
+                VStack(spacing: 4) {
+                    Text(side == .left ? "Check your left brow" : "Check your right brow").font(.headline)
+                    Text("The outline should hug the hairs, not the skin around them. Drag a dot to correct it.")
+                        .font(.subheadline).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.white)
+                .padding(12)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 16).padding(.top, 60)
+                Spacer()
+                HStack(spacing: 10) {
+                    Button { restartScan() } label: { Label("Rescan", systemImage: "arrow.clockwise") }
+                        .buttonStyle(CameraControlStyle())
+                    Button { advanceReview(from: side) } label: {
+                        Text(side == .left ? "Looks right · Next brow" : "Looks right · Done").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("confirmOutline")
+                }
+                .padding(.horizontal, 16).padding(.bottom, 36)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    /// On a fresh lock, freeze the frame and zoom onto the first brow for confirmation.
+    private func beginReview(_ generation: Int) {
+        guard generation > handledLock, camera.isLocked, stage == .live else { return }
         handledLock = generation
-        // Freeze immediately so the accepted frame and its projection are captured together.
-        if let frame = camera.freeze(), model.completeScan(frame) { return }
-        camera.restart()
+        guard camera.camera.beginEditing() else { return }
+        edited = false
+        focus(.left)
+        stage = .review(.left)
+    }
+
+    private func focus(_ side: Side) {
+        camera.camera.activeSide = side.engine
+        camera.camera.zoom = 2.4
+    }
+
+    private func resetView() {
+        camera.camera.zoom = 1
+        camera.camera.activeSide = nil
+    }
+
+    private func advanceReview(from side: Side) {
+        if side == .left {
+            focus(.right)
+            stage = .review(.right)
+            return
+        }
+        // Capture the frozen frame with its exact (possibly corrected) projection, then adopt it.
+        resetView()
+        guard var frame = camera.freeze() else { restartScan(); return }
+        if edited {
+            guard let m = camera.camera.commitEditedBaseline(), m.left.count == 5, m.right.count == 5 else { restartScan(); return }
+            frame = FrozenFrame(image: frame.image, contours: frame.contours,
+                                metrics: NeutralMetrics(left: m.left, right: m.right,
+                                                        residualPixels: frame.metrics?.residualPixels ?? [nil, nil]),
+                                viewSnapshot: frame.viewSnapshot, date: frame.date, userVerified: true)
+        } else {
+            camera.camera.endEditing()
+            frame = frame.verified()
+        }
+        if !model.completeScan(frame) { stage = .live }
+    }
+
+    private func restartScan() {
+        resetView()
+        camera.camera.endEditing()
+        camera.recalibrate()
+        stage = .live
     }
 }
 

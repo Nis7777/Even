@@ -138,6 +138,22 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         editing = false
         return true
     }
+    /// Replace the measured baseline with the outline edited on the frozen frame (user-verified
+    /// start, arch, tail and edges). Returns the recomputed neutral measurements in mm.
+    /// Live confirmation against fresh image observations still follows before removal guidance.
+    @discardableResult public func commitEditedBaseline() -> BrowMeasurements? {
+        guard editing, let p = packet, let mesh = p.mesh, let shape = p.result.shape, shape.sides.count == 2 else { return nil }
+        let values = shape.sides.map { side in metrics(side.compactMap { $0.point(mesh.vertices) }) }
+        guard values.allSatisfy({ $0.count == 5 && $0.allSatisfy(\.isFinite) }) else { return nil }
+        let measured = BrowMeasurements(left: values[0], right: values[1])
+        worker.async { self.tracking.manual(shape, measured, identity: mesh.anchorID) }
+        editing = false
+        return measured
+    }
+
+    /// True while a frozen frame is shown for editing.
+    public var isEditing: Bool { editing }
+
     public func handlePositions(side: BrowSide) -> [CGPoint] {
         guard let p = packet else { return [] }
         return p.rings[side.rawValue].compactMap(displayPoint)
