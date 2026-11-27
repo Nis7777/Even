@@ -1,0 +1,95 @@
+import UIKit
+import Vision
+import simd
+
+public struct SavedBrowProfile: Codable {
+    public let measured: BrowShape
+    public let designed: BrowShape
+}
+
+extension BrowCamera {
+    /// Save the neutral registration along with the edited pins for the next session.
+    public func savedProfile() -> SavedBrowProfile? {
+        guard let (mesh,base,shape,_) = lockedFrame(), !mesh.vertices.isEmpty else { return nil }
+        return SavedBrowProfile(measured:base,designed:shape)
+    }
+
+    /// Reapply design offsets to newly detected neutral brows, then pin on the current surface.
+    @discardableResult public func restore(_ profile: SavedBrowProfile) -> Bool {
+        guard let (mesh,base,_,_) = lockedFrame(),
+              profile.measured.version == base.version, profile.designed.version == base.version,
+              profile.measured.sides.count == 2, profile.designed.sides.count == 2 else { return false }
+        var next = base
+        for s in 0..<2 {
+            let n = base.sides[s].count
+            guard profile.measured.sides[s].count == n, profile.designed.sides[s].count == n else { return false }
+            // Fit one bounded translation per side. Per-point matching would deform a
+            // saved salon outline into the newly grown outline and erase its history.
+            var shift = V3.zero
+            for i in 0..<n {
+                guard let src = profile.measured.sides[s][i].point(mesh.vertices),
+                      let current = base.sides[s][i].point(mesh.vertices) else { return false }
+                shift += (current-src)/Float(n)
+            }
+            guard simd_length(shift)<0.005 else { return false }
+            for i in 0..<n {
+                guard let dst = profile.designed.sides[s][i].point(mesh.vertices),
+                      let pin = mesh.pin(mesh.project(dst+shift)) else { return false }
+                next.sides[s][i] = pin
+            }
+        }
+        useShape(next); return true
+    }
+
+    /// Return the three guide segments per side in view points and optionally apply the
+    /// proposed start, peak and tail positions. Request on a neutral, frontal locked frame.
+    public func mappingLines(apply: Bool = false) -> [[(CGPoint,CGPoint)]]? {
+        guard let (mesh,base,_,image) = lockedFrame() else { return nil }
+        let req = VNDetectFaceLandmarksRequest()
+        guard (try? VNImageRequestHandler(cgImage:image,options:[:]).perform([req])) != nil,
+              let face = req.results?.first, let lm = face.landmarks else { return nil }
+        func pixels(_ region: VNFaceLandmarkRegion2D?) -> [V2] {
+            (region?.normalizedPoints ?? []).map {
+                V2(Float(face.boundingBox.minX+$0.x*face.boundingBox.width)*Float(image.width),
+                   Float(1-face.boundingBox.minY-$0.y*face.boundingBox.height)*Float(image.height))
+            }
+        }
+        let nose = pixels(lm.nose)
+        var guides = [[(CGPoint,CGPoint)]](), proposed = base
+        for s in 0..<2 {
+            let eye = pixels(s == 0 ? lm.leftEye : lm.rightEye)
+            let pupil = pixels(s == 0 ? lm.leftPupil : lm.rightPupil)
+            let ring = base.sides[s].compactMap { $0.point(mesh.vertices).map(mesh.project) }
+            let n = ring.count/2
+            guard n == Observe.samples, let pupil = pupil.first, let lo = eye.map(\.x).min(), let hi = eye.map(\.x).max() else { return nil }
+            let sign: Float = ring[n-1].x > ring[0].x ? 1 : -1
+            guard let wing = nose.max(by:{ sign*$0.x < sign*$1.x }), let corner = eye.max(by:{ sign*$0.x < sign*$1.x }) else { return nil }
+            // Iris boundary is an estimate from pupil and eye width. The eye-corner ray uses a measured landmark.
+            let refs = [wing+V2(0,-1),pupil+V2(sign*(hi-lo)*0.19,0),corner]
+            let controls = [0,n*2/3,n-1]
+            var deltas = [Float](), lines = [(CGPoint,CGPoint)]()
+            for (ref,k) in zip(refs,controls) {
+                let center = (ring[k]+ring[ring.count-1-k])*0.5
+                let direction = ref-wing
+                guard direction.y < -0.01 else { return nil }
+                let end = wing+direction*((center.y-wing.y)/direction.y)
+                guard let from = displayPoint(wing), let to = displayPoint(end) else { return nil }
+                deltas.append(end.x-center.x); lines.append((from,to))
+            }
+            guides.append(lines)
+            if apply {
+                for i in ring.indices {
+                    let j = min(i,ring.count-1-i), part = j <= controls[1] ? 0 : 1
+                    let f = Float(j-controls[part])/Float(controls[part+1]-controls[part])
+                    let dx = (1-f)*deltas[part]+f*deltas[part+1]
+                    let limit = abs(ring[n-1].x-ring[0].x)*0.18
+                    guard let pin = mesh.pin(ring[i]+V2(max(-limit,min(limit,dx)),0)) else { return nil }
+                    proposed.sides[s][i] = pin
+                }
+            }
+        }
+        if apply { adoptMap(proposed) }
+        return guides
+    }
+}
+

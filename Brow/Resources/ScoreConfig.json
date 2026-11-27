@@ -1,0 +1,8 @@
+{
+  "version": "score-0.1-proposed",
+  "referenceRangeMM": [6, 4, 10, 10, 3],
+  "noiseMM": [0.8, 0.6, 1.5, 1.5, 0.5],
+  "displayStepMM": 0.5,
+  "minimumReliableFeatures": 3,
+  "minimumConfidence": 0.25
+}

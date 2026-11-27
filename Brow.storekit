@@ -1,0 +1,74 @@
+{
+  "identifier" : "6C2F1A10",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "49.99",
+      "familyShareable" : false,
+      "internalID" : "6C2F1A11",
+      "localizations" : [
+        { "description" : "All premium features, forever.", "displayName" : "Even Lifetime", "locale" : "en_US" }
+      ],
+      "productID" : "dev.local.brow.premium.lifetime",
+      "referenceName" : "Lifetime",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6C2F1A12",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_PT",
+    "_storefront" : "PRT",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "6C2F1A13",
+      "localizations" : [],
+      "name" : "Even Premium",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6C2F1A14",
+          "introductoryOffer" : {
+            "internalID" : "6C2F1A15",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P3D"
+          },
+          "localizations" : [
+            { "description" : "Full shape set, mirror, touch-ups and diary.", "displayName" : "Even Annual", "locale" : "en_US" }
+          ],
+          "productID" : "dev.local.brow.premium.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Annual",
+          "subscriptionGroupID" : "6C2F1A13",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "6.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6C2F1A16",
+          "localizations" : [
+            { "description" : "Full shape set, mirror, touch-ups and diary.", "displayName" : "Even Monthly", "locale" : "en_US" }
+          ],
+          "productID" : "dev.local.brow.premium.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Monthly",
+          "subscriptionGroupID" : "6C2F1A13",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        }
+      ]
+    }
+  ],
+  "version" : { "major" : 4, "minor" : 0 }
+}

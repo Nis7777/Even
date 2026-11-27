@@ -1,0 +1,284 @@
+import ARKit
+import AVFoundation
+import CoreImage
+import UIKit
+import simd
+import ImageIO
+
+public enum BrowSide: Int { case left, right }
+public enum TrackingState: Equatable {
+    case idle, permissionDenied, unsupported, lookingForFace, holdStill, turnSlowly, locked, obscured, interrupted, failed(String)
+}
+public struct TrackingResult {
+    public let state: TrackingState
+    public let progress: Float
+    public let visibleSides: [BrowSide]
+    public let measurements: BrowMeasurements?
+    public let shape: BrowShape?
+    public let residualPixels: [Float?]
+    public internal(set) var guidance: String?
+}
+
+private struct Packet {
+    let image: CGImage
+    let rings: [[V2]]
+    let strays: [V2]
+    let result: TrackingResult
+    let mesh: FaceFrame?
+    let baseline: BrowShape?
+}
+
+/// Main-thread API. Mount one instance in a UIViewRepresentable. AR and Vision run on the serial worker.
+public final class BrowCamera: UIView, ARSessionDelegate {
+    public var onUpdate: ((TrackingResult) -> Void)?
+    public var activeSide: BrowSide? { didSet { setNeedsDisplay() } }
+    public var zoom: CGFloat = 1 { didSet { setNeedsDisplay() } }
+    public var fillColor: UIColor? { didSet { setNeedsDisplay() } }
+    public func enableStrayFinder(_ enabled: Bool) { worker.async { self.showStrays = enabled } }
+    private let session = ARSession()
+    private let worker = DispatchQueue(label: "brow.camera.processing", qos: .userInitiated)
+    private let callbacks = DispatchQueue(label:"brow.camera.frames")
+    private let slot = DispatchSemaphore(value:1)
+    private let ci = CIContext(options: [.cacheIntermediates: false])
+    private var packet: Packet?
+    private var running = false
+    private var generation = 0
+    private var showStrays = false
+    private var tracking = Tracker()
+    private var lastProcessed = -Double.infinity
+    private var observing = false
+    private var editing = false
+    private var designBase: BrowShape?
+    private let deliveryLock = NSLock()
+    private var pending: (Packet?,TrackingState)?
+    private var deliveryScheduled = false
+
+    public func start() {
+        precondition(Thread.isMainThread)
+        stop()
+        guard ARFaceTrackingConfiguration.isSupported,
+              AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front) != nil else { publish(.unsupported); return }
+        let token = generation
+        AVCaptureDevice.requestAccess(for: .video) { allowed in DispatchQueue.main.async {
+            guard self.generation == token else { return }
+            guard allowed else { self.publish(.permissionDenied); return }
+            self.running = true
+            self.session.delegateQueue = self.callbacks
+            self.session.delegate = self
+            let config = ARFaceTrackingConfiguration()
+            config.maximumNumberOfTrackedFaces = 1
+            self.session.run(config, options: [.resetTracking,.removeExistingAnchors])
+            self.publish(.lookingForFace)
+        } }
+        if !observing {
+            observing = true
+            NotificationCenter.default.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        }
+    }
+    @objc private func background() { stop() }
+    public func stop() {
+        generation += 1; running = false
+        session.pause(); session.delegate = nil
+        callbacks.sync {}
+        worker.sync { tracking = Tracker(); lastProcessed = -.infinity }
+        deliveryLock.lock(); pending = nil; deliveryLock.unlock()
+        editing = false; designBase = nil; packet = nil; setNeedsDisplay()
+    }
+    deinit { session.pause(); NotificationCenter.default.removeObserver(self) }
+    public func recalibrate() { worker.async { self.tracking.reset() } }
+    public func beginEditing() -> Bool {
+        guard packet?.result.state == .locked else { return false }
+        editing = true
+        return true
+    }
+    public func endEditing() { editing = false }
+    /// Freeze a tracked frame for user-placed start, arch and tail landmarks on each brow.
+    public func beginManualPlacement() -> Bool {
+        guard packet?.mesh != nil, packet?.result.state == .holdStill else { return false }
+        editing = true
+        return true
+    }
+    /// Controls are wearer-left then wearer-right, each in medial/start, arch, lateral/tail order.
+    /// Thickness is the full central band width in view points. A turn check still follows.
+    @discardableResult public func fitManual(controls: [[CGPoint]], thickness: [CGFloat]) -> Bool {
+        guard editing, let p = packet, let mesh = p.mesh, let t = transform(for:p),
+              controls.count == 2, thickness.count == 2 else { return false }
+        var sides = [[SkinPin]](), measurements = [[Float]]()
+        for side in 0..<2 {
+            guard controls[side].count == 3, thickness[side].isFinite, thickness[side]>0 else { return false }
+            let keys = controls[side].map { pt -> V2 in
+                let q = pt.applying(t.inverted()); return V2(Float(q.x),Float(q.y))
+            }
+            let width = simd_distance(keys[0],keys[2])
+            let band = Float(thickness[side]/abs(t.a))
+            guard width>12, band>1, band<width*0.45 else { return false }
+            var upper = [V2](), lower = [V2]()
+            for i in 0..<Observe.samples {
+                let f = Float(i)/Float(Observe.samples-1)
+                let part = f<0.625 ? 0 : 1
+                let u = part == 0 ? f/0.625 : (f-0.625)/0.375
+                let c = keys[part]*(1-u)+keys[part+1]*u
+                let dy = band*0.5*(0.2+0.8*sin(.pi*f))
+                upper.append(c-V2(0,dy)); lower.append(c+V2(0,dy))
+            }
+            let pins = (upper+lower.reversed()).compactMap(mesh.pin)
+            guard pins.count == Observe.samples*2 else { return false }
+            sides.append(pins); measurements.append(metrics(pins.compactMap { $0.point(mesh.vertices) }))
+        }
+        let shape = BrowShape(version:1,sides:sides)
+        let values = BrowMeasurements(left:measurements[0],right:measurements[1])
+        worker.async { self.tracking.manual(shape,values,identity:mesh.anchorID) }
+        editing = false
+        return true
+    }
+    public func handlePositions(side: BrowSide) -> [CGPoint] {
+        guard let p = packet else { return [] }
+        return p.rings[side.rawValue].compactMap(displayPoint)
+    }
+    /// Stored mesh topology is validated against the current face before rendering.
+    public func useShape(_ shape: BrowShape?) { worker.async { self.tracking.target = shape } }
+    /// Edit an outline on a frozen snapshot of the currently displayed mesh.
+    public func moveHandle(side: BrowSide, index: Int, to point: CGPoint) {
+        guard editing, var packet, let mesh = packet.mesh, let transform = transform(for: packet),
+              var shape = packet.result.shape, shape.sides[side.rawValue].indices.contains(index) else { return }
+        let p = point.applying(transform.inverted())
+        let candidate = V2(Float(p.x),Float(p.y))
+        let ring = packet.rings[side.rawValue]
+        guard let lo = ring.map(\.x).min(), let hi = ring.map(\.x).max(),
+              simd_distance(candidate,ring[index]) < (hi-lo)*0.25,
+              let pin = mesh.pin(candidate) else { return }
+        shape.sides[side.rawValue][index] = pin
+        var rings = packet.rings; rings[side.rawValue][index] = candidate
+        let r = packet.result
+        let updated = TrackingResult(state:r.state,progress:r.progress,visibleSides:r.visibleSides,measurements:r.measurements,shape:shape,residualPixels:r.residualPixels)
+        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline)
+        self.packet = packet
+        useShape(shape); setNeedsDisplay()
+    }
+    /// Host addition: upright-pixel → view-point transform of the displayed frame (selfie mirror and zoom
+    /// included). Lets the app convert view-space guides into the pixel space of captureFrame() without
+    /// duplicating the engine's display math. nil before the first frame or with an empty view.
+    public func imageToViewTransform() -> CGAffineTransform? {
+        guard let packet else { return nil }
+        return transform(for: packet)
+    }
+    public func snapshot() -> UIImage? {
+        guard packet != nil, bounds.width > 0, bounds.height > 0 else { return nil }
+        return UIGraphicsImageRenderer(bounds: bounds).image { _ in draw(bounds) }
+    }
+    /// Full-resolution, upright, unmirrored image plus contours in the same top-left pixel coordinates.
+    public func captureFrame() -> (CGImage,[[CGPoint]])? {
+        guard let p = packet, p.result.state == .locked else { return nil }
+        return (p.image,p.rings.map { ring in ring.map { CGPoint(x:CGFloat($0.x),y:CGFloat($0.y)) } })
+    }
+    func changeDesign(_ transform: (FaceFrame,BrowShape) -> BrowShape?) {
+        guard let mesh = packet?.mesh, let shape = designBase ?? packet?.baseline, let updated = transform(mesh,shape) else { return }
+        useShape(updated)
+    }
+    func adoptMap(_ shape: BrowShape) { designBase = shape; useShape(shape) }
+    func lockedFrame() -> (FaceFrame,BrowShape,BrowShape,CGImage)? {
+        guard let p = packet, p.result.state == .locked, let mesh = p.mesh, let base = p.baseline,
+              let shape = p.result.shape else { return nil }
+        return (mesh,base,shape,p.image)
+    }
+    func displayPoint(_ p: V2) -> CGPoint? {
+        guard let packet, let t = transform(for:packet) else { return nil }
+        return CGPoint(x:CGFloat(p.x),y:CGFloat(p.y)).applying(t)
+    }
+    func changeCurrent(_ transform: (FaceFrame,BrowShape) -> BrowShape?) {
+        guard let mesh = packet?.mesh, let shape = packet?.result.shape, let updated = transform(mesh,shape) else { return }
+        useShape(updated)
+    }
+    private func publish(_ state: TrackingState) {
+        packet = nil; setNeedsDisplay()
+        onUpdate?(TrackingResult(state: state, progress: 0, visibleSides: [], measurements: nil, shape: nil,residualPixels: [nil,nil]))
+    }
+    public func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard slot.wait(timeout:.now()) == .success else { return }
+        worker.async {
+            defer { self.slot.signal() }
+            self.process(frame)
+        }
+    }
+    private func process(_ frame: ARFrame) {
+        guard frame.timestamp-lastProcessed >= 1/30.5 else { return }
+        lastProcessed = frame.timestamp
+        let buffer = frame.capturedImage
+        let clockwise = frame.displayTransform(for:.portrait,viewportSize:CGSize(width:320,height:480)).b > 0
+        let orientation: CGImagePropertyOrientation = clockwise ? .right : .left
+        let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
+        guard let cg = ci.createCGImage(image,from: image.extent) else { return }
+        guard let anchor = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, anchor.isTracked else {
+            tracking.reset()
+            let result = TrackingResult(state:.lookingForFace,progress:0,visibleSides:[],measurements:nil,shape:nil,residualPixels:[nil,nil])
+            display(Packet(image:cg,rings:[[],[]],strays:[],result:result,mesh:nil,baseline:nil), state: .lookingForFace); return
+        }
+        let mesh = FaceFrame(frame,anchor,clockwise:clockwise)
+        CVPixelBufferLockBaseAddress(buffer,.readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
+        guard let address = CVPixelBufferGetBaseAddressOfPlane(buffer,0) else { return }
+        let luma = Luma(bytes: UnsafePointer(address.assumingMemoryBound(to: UInt8.self)),stride: CVPixelBufferGetBytesPerRowOfPlane(buffer,0),width: Int(mesh.width),height: Int(mesh.height),clockwise:clockwise)
+        let output = tracking.update(frame,anchor,mesh,luma,showStrays)
+        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base),state: output.result.state)
+    }
+    private func display(_ next: Packet?, state: TrackingState) {
+        deliveryLock.lock()
+        pending = (next,state)
+        guard !deliveryScheduled else { deliveryLock.unlock(); return }
+        deliveryScheduled = true
+        deliveryLock.unlock()
+        DispatchQueue.main.async {
+            self.deliveryLock.lock()
+            let item = self.pending
+            self.pending = nil; self.deliveryScheduled = false
+            self.deliveryLock.unlock()
+            guard self.running, let (next,state) = item else { return }
+            if next?.baseline == nil { self.designBase = nil }
+            if self.editing, next?.mesh?.anchorID == self.packet?.mesh?.anchorID,
+               state == .locked || state == .holdStill || state == .turnSlowly { return }
+            self.editing = false
+            self.packet = next; self.setNeedsDisplay()
+            if let next { self.onUpdate?(next.result) } else { self.publish(state) }
+        }
+    }
+    public func sessionWasInterrupted(_ session: ARSession) { worker.async { self.tracking.reset(); self.display(nil,state:.interrupted) } }
+    public func sessionInterruptionEnded(_ session: ARSession) { DispatchQueue.main.async { if self.running { self.start() } } }
+    public func session(_ session: ARSession,didFailWithError error: Error) { worker.async { self.tracking.reset(); self.display(nil,state:.failed(error.localizedDescription)) } }
+
+    private func transform(for p: Packet) -> CGAffineTransform? {
+        let w = CGFloat(p.image.width), h = CGFloat(p.image.height)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let z = min(3,max(1,zoom)), scale = max(bounds.width/w,bounds.height/h)*z
+        var center = CGPoint(x:w/2,y:h/2)
+        if z > 1, let side = activeSide, !p.rings[side.rawValue].isEmpty {
+            let points = p.rings[side.rawValue]
+            let mean = points.reduce(V2.zero,+)/Float(points.count)
+            center = CGPoint(x:CGFloat(mean.x),y:CGFloat(mean.y))
+        }
+        let dx = min(w*scale,max(bounds.width,bounds.midX+center.x*scale))
+        let dy = min(0,max(bounds.height-h*scale,bounds.midY-center.y*scale))
+        return CGAffineTransform(a:-scale,b:0,c:0,d:scale,tx:dx,ty:dy)
+    }
+    public override func draw(_ rect: CGRect) {
+        UIColor.black.setFill(); UIRectFill(bounds)
+        guard let p = packet, let t = transform(for:p), let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState(); defer { ctx.restoreGState() }; ctx.concatenate(t)
+        UIImage(cgImage:p.image).draw(in:CGRect(x:0,y:0,width:CGFloat(p.image.width),height:CGFloat(p.image.height)))
+        for (i,ring) in p.rings.enumerated() where !ring.isEmpty {
+            let path = UIBezierPath()
+            for (j,v) in ring.enumerated() {
+                let pt = CGPoint(x:CGFloat(v.x),y:CGFloat(v.y))
+                if j == 0 { path.move(to:pt) } else { path.addLine(to:pt) }
+            }
+            path.close()
+            let alpha: CGFloat = activeSide == nil || activeSide?.rawValue == i ? 1 : 0.35
+            fillColor?.withAlphaComponent(0.22*alpha).setFill()
+            if fillColor != nil { path.fill() }
+            UIColor.black.withAlphaComponent(alpha).setStroke(); path.lineWidth = 2.6/abs(t.a); path.stroke()
+            UIColor.white.withAlphaComponent(alpha).setStroke(); path.lineWidth = 1.2/abs(t.a); path.stroke()
+        }
+        UIColor.systemYellow.setFill()
+        for q in p.strays { ctx.fillEllipse(in:CGRect(x:CGFloat(q.x)-1,y:CGFloat(q.y)-1,width:2,height:2)) }
+    }
+}
+
