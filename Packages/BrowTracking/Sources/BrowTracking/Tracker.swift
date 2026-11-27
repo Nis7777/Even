@@ -49,6 +49,8 @@ final class Tracker {
     private var filters: [[LocalFilter]] = [[],[]]
     private var previousCandidates: [[V2]] = [[],[]]
     private var stableCandidates: [[V2]] = [[],[]]
+    /// Sharpest, most frontal accepted calibration frame, with the mesh tracked in that same frame.
+    private(set) var sharpest: (image: CGImage, mesh: FaceFrame, score: Float)?
 
     func reset() {
         target = nil
@@ -57,17 +59,19 @@ final class Tracker {
         previousPosition = nil; previousRotation = nil
         valid = [false,false]; residuals = [nil,nil]; turned = [false,false]; lastSeen = [-.infinity,-.infinity]
         filters = [[],[]]; previousCandidates = [[],[]]; stableCandidates = [[],[]]
+        sharpest = nil
     }
     func manual(_ shape: BrowShape, _ values: BrowMeasurements, identity id: UUID) {
         guard identity == id else { return }
         base = shape; target = nil; measurement = values
         holds = []; valid = [false,false]; turned = [false,false]
         badSince = nil; lastVision = -.infinity; lastSeen = [-.infinity,-.infinity]
+        sharpest = nil
     }
 
     private var calibrationProgress: Float { min(1,Float(holds.count)/Float(Self.targetSamples)) }
 
-    func update(_ frame: ARFrame,_ anchor: ARFaceAnchor,_ mesh: FaceFrame,_ luma: Luma,_ strays: Bool, trueView: Bool) -> FrameOutput {
+    func update(_ frame: ARFrame,_ anchor: ARFaceAnchor,_ mesh: FaceFrame,_ luma: Luma,_ strays: Bool, trueView: Bool, image: CGImage) -> FrameOutput {
         let now = frame.timestamp
         if identity != anchor.identifier { reset(); identity = anchor.identifier }
         let pose = mesh.view
@@ -112,13 +116,16 @@ final class Tracker {
             }
             if let problem {
                 if failingSince == nil { failingSince = now }
-                if now-(failingSince ?? now) > Self.discardAfter { holds = [] }
+                if now-(failingSince ?? now) > Self.discardAfter { holds = []; sharpest = nil }
                 lastHint = problem
                 return output(.holdStill,calibrationProgress,hint:problem)
             }
             failingSince = nil; lastHint = nil
             if holds.isEmpty { start = now }
             holds.append(local)
+            // Prefer crisp hair edges, then a frontal pose.
+            let score = Observe.sharpness([obs[0]!,obs[1]!],luma) * (1 - 0.3*min(1,abs(yaw)/0.21))
+            if score > (sharpest?.score ?? -1) { sharpest = (image,mesh,score) }
             guard holds.count >= Self.targetSamples, now-start >= Self.minimumHold else {
                 return output(.holdStill,calibrationProgress)
             }

@@ -162,7 +162,7 @@ struct SalonCaptureView: View {
     }
 
     private func startReview() {
-        guard camera.camera.beginEditing() else { error = String(localized: "Hold still until your brows are locked."); return }
+        guard camera.camera.beginEditing(sharpest: true) else { error = String(localized: "Hold still until your brows are locked."); return }
         error = nil
         focus(.left)
     }

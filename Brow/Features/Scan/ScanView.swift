@@ -129,7 +129,7 @@ struct ScanView: View {
     private func beginReview(_ generation: Int) {
         guard generation > handledLock, camera.isLocked, stage == .live else { return }
         handledLock = generation
-        guard camera.camera.beginEditing() else { return }
+        guard camera.camera.beginEditing(sharpest: true) else { return }
         edited = false
         focus(.left)
         stage = .review(.left)

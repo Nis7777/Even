@@ -29,6 +29,8 @@ private struct Packet {
     let mesh: FaceFrame?
     let baseline: BrowShape?
     var trueView = true
+    /// Sharpest calibration frame of this fit (present once locked).
+    var sharpest: (image: CGImage, mesh: FaceFrame)? = nil
 }
 
 /// Main-thread API. Mount one instance in a UIViewRepresentable. AR and Vision run on the serial worker.
@@ -93,8 +95,19 @@ public final class BrowCamera: UIView, ARSessionDelegate {
     }
     deinit { session.pause(); NotificationCenter.default.removeObserver(self) }
     public func recalibrate() { worker.async { self.tracking.reset() } }
-    public func beginEditing() -> Bool {
-        guard packet?.result.state == .locked else { return false }
+    /// Freeze the display for editing. With `sharpest`, freeze on the crispest, most frontal frame of
+    /// the calibration hold (projected exactly with that frame's own mesh) instead of the latest frame.
+    public func beginEditing(sharpest: Bool = false) -> Bool {
+        guard var p = packet, p.result.state == .locked else { return false }
+        if sharpest, let best = p.sharpest, best.mesh.anchorID == p.mesh?.anchorID, let shape = p.result.shape {
+            let rings = shape.sides.map { side in side.compactMap { $0.point(best.mesh.vertices).map(best.mesh.project) } }
+            if rings.allSatisfy({ $0.count == Observe.samples*2 }) {
+                p = Packet(image:best.image,rings:rings,strays:[],result:p.result,mesh:best.mesh,baseline:p.baseline,
+                           trueView:p.trueView,sharpest:p.sharpest)
+                packet = p
+                setNeedsDisplay()
+            }
+        }
         editing = true
         return true
     }
@@ -174,7 +187,7 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         var rings = packet.rings; rings[side.rawValue][index] = candidate
         let r = packet.result
         let updated = TrackingResult(state:r.state,progress:r.progress,visibleSides:r.visibleSides,measurements:r.measurements,shape:shape,residualPixels:r.residualPixels)
-        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline,trueView:packet.trueView)
+        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline,trueView:packet.trueView,sharpest:packet.sharpest)
         self.packet = packet
         useShape(shape); setNeedsDisplay()
     }
@@ -259,11 +272,12 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
         guard let address = CVPixelBufferGetBaseAddressOfPlane(buffer,0) else { return }
         let luma = Luma(bytes: UnsafePointer(address.assumingMemoryBound(to: UInt8.self)),stride: CVPixelBufferGetBytesPerRowOfPlane(buffer,0),width: Int(mesh.width),height: Int(mesh.height),clockwise:clockwise)
-        var output = tracking.update(frame,anchor,mesh,luma,showStrays,trueView:trueView)
+        var output = tracking.update(frame,anchor,mesh,luma,showStrays,trueView:trueView,image:cg)
         var result = output.result
         result.diagnostics = "trueView \(trueView) geometryAgrees \(mesh.wearerLeftOnImageRight == trueView) rotate \(clockwise ? "right" : "left")"
         output = FrameOutput(rings:output.rings,strays:output.strays,result:result)
-        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base,trueView:trueView),state: output.result.state)
+        let best = tracking.base == nil ? nil : tracking.sharpest.map { (image: $0.image, mesh: $0.mesh) }
+        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base,trueView:trueView,sharpest:best),state: output.result.state)
     }
     private func display(_ next: Packet?, state: TrackingState) {
         deliveryLock.lock()

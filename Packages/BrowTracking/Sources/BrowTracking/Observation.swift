@@ -90,6 +90,29 @@ enum Observe {
         }
     }
 
+    /// Variance of the Laplacian inside the brow boxes: higher means crisper hair edges.
+    static func sharpness(_ rings: [[V2]], _ luma: Luma) -> Float {
+        var sum: Float = 0, squares: Float = 0, count: Float = 0
+        for ring in rings where !ring.isEmpty {
+            guard let lo = ring.map(\.x).min(), let hi = ring.map(\.x).max(),
+                  let up = ring.map(\.y).min(), let down = ring.map(\.y).max() else { continue }
+            var y = up
+            while y <= down {
+                var x = lo
+                while x <= hi {
+                    let p = V2(x,y)
+                    let lap = 4*luma.value(p) - luma.value(p-V2(1,0)) - luma.value(p+V2(1,0)) - luma.value(p-V2(0,1)) - luma.value(p+V2(0,1))
+                    sum += lap; squares += lap*lap; count += 1
+                    x += 1
+                }
+                y += 1
+            }
+        }
+        guard count > 10 else { return 0 }
+        let mean = sum/count
+        return squares/count - mean*mean
+    }
+
     static func xMean(_ points: [V2]) -> Float { points.map(\.x).reduce(0,+)/Float(points.count) }
 
     static func contains(_ p: V2, _ polygon: [V2]) -> Bool {
