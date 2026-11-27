@@ -264,7 +264,7 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             if next?.baseline == nil { self.designBase = nil }
             if let next { self.imageIsTrueView = next.trueView }
             if self.editing, next?.mesh?.anchorID == self.packet?.mesh?.anchorID,
-               state == .locked || state == .holdStill || state == .turnSlowly { return }
+               state == .locked || state == .obscured || state == .holdStill || state == .turnSlowly { return }
             self.editing = false
             self.packet = next; self.setNeedsDisplay()
             if let next { self.onUpdate?(next.result) } else { self.publish(state) }
@@ -309,8 +309,10 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             let alpha: CGFloat = activeSide == nil || activeSide?.rawValue == i ? 1 : 0.35
             fillColor?.withAlphaComponent(0.22*alpha).setFill()
             if fillColor != nil { path.fill() }
-            UIColor.black.withAlphaComponent(alpha).setStroke(); path.lineWidth = 2.6/abs(t.a); path.stroke()
-            UIColor.white.withAlphaComponent(alpha).setStroke(); path.lineWidth = 1.2/abs(t.a); path.stroke()
+            path.lineJoinStyle = .round
+            // Fine hairline outline: a soft dark halo for contrast under a thin white line.
+            UIColor.black.withAlphaComponent(0.45*alpha).setStroke(); path.lineWidth = 1.6/abs(t.a); path.stroke()
+            UIColor.white.withAlphaComponent(0.95*alpha).setStroke(); path.lineWidth = 0.75/abs(t.a); path.stroke()
         }
         UIColor.systemYellow.setFill()
         for q in p.strays { ctx.fillEllipse(in:CGRect(x:CGFloat(q.x)-1,y:CGFloat(q.y)-1,width:2,height:2)) }

@@ -35,7 +35,9 @@ enum Observe {
             // A column may fail (glare, a stray hair, the band touching the window); up to two
             // failed columns are filled from their neighbours instead of discarding the brow.
             var top = [V2?](), bottom = [V2?](), xs = [Float]()
-            let radius = max(5,Int(span*0.22))
+            let radius = max(5,Int(span*0.18))
+            // A brow band is rarely thicker than ~28 % of its width; stop before eyelid or brow-bone shadow.
+            let maxBand = max(3,Int(span*0.28))
             for i in 0..<samples {
                 let fraction = 0.04 + 0.92*Float(i)/Float(samples-1)
                 let x = sorted[0].x + span*fraction
@@ -48,14 +50,20 @@ enum Observe {
                 }
                 let ranked = column.sorted()
                 let dark = ranked[ranked.count/6], light = ranked[ranked.count*5/6]
-                let threshold = dark + (light-dark)*0.48
+                let threshold = dark + (light-dark)*0.42
                 guard light-dark > 7, light > 30,
                       let seed = column.indices.filter({ column[$0] <= threshold }).min(by: { abs($0-radius) < abs($1-radius) })
                 else { top.append(nil); bottom.append(nil); continue }
                 var a = seed, b = seed
-                while a > 0 && column[a-1] <= threshold { a -= 1 }
-                while b+1 < column.count && column[b+1] <= threshold { b += 1 }
-                guard a > 0, b+1 < column.count, b-a >= 1 else { top.append(nil); bottom.append(nil); continue }
+                // Grow toward whichever side is darker so the band stays centred on the hair.
+                while b-a < maxBand {
+                    let up = a > 0 && column[a-1] <= threshold ? column[a-1] : nil
+                    let down = b+1 < column.count && column[b+1] <= threshold ? column[b+1] : nil
+                    if let u = up, down == nil || u <= down! { a -= 1 }
+                    else if down != nil { b += 1 }
+                    else { break }
+                }
+                guard b-a >= 1 else { top.append(nil); bottom.append(nil); continue }
                 top.append(V2(x,center+Float(a-radius)))
                 bottom.append(V2(x,center+Float(b-radius)))
             }

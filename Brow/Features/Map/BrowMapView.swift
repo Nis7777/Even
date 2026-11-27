@@ -35,13 +35,14 @@ struct BrowMapView: View {
             tryCompute()
         }
         .onChange(of: model.camera.lockGeneration) { _, _ in tryCompute() }
+        .onChange(of: model.camera.isLocked) { _, locked in if locked { tryCompute() } }
     }
 
     private var failure: some View {
         VStack(spacing: 12) {
             Text("Your guide lines couldn't be placed automatically. Look straight at the phone with your eyes open, in even light.")
                 .multilineTextAlignment(.center).foregroundStyle(.white)
-            Button { failed = false; model.camera.recalibrate() } label: { Label("Try again", systemImage: "arrow.clockwise") }
+            Button { failed = false; handledLock = 0; tryCompute() } label: { Label("Try again", systemImage: "arrow.clockwise") }
                 .buttonStyle(CameraControlStyle())
             Button("Skip the map") { continueToPicker() }.buttonStyle(CameraControlStyle())
         }
@@ -50,25 +51,35 @@ struct BrowMapView: View {
     }
 
     /// On a neutral locked frame: snapshot, compute lines once (installs the proposed shape), snapshot again.
-    private func tryCompute() {
+    /// Retries on the next frames before reporting failure, since a single frame may lack a clear pupil.
+    private func tryCompute(attempt: Int = 0) {
         let camera = model.camera
-        guard model.map == nil, !working, camera.isLocked, camera.lockGeneration > handledLock else { return }
-        handledLock = camera.lockGeneration
-        working = true
-        guard let before = camera.camera.snapshot(), let lines = camera.camera.mappingLines(apply: true) else {
-            working = false; failed = true; return
+        guard model.map == nil, !failed else { return }
+        if attempt == 0 {
+            guard !working, camera.hasFit, camera.lockGeneration > handledLock else { return }
+            handledLock = camera.lockGeneration
+            working = true
+        }
+        guard camera.isLocked, let before = camera.camera.snapshot(), let lines = camera.camera.mappingLines(apply: true) else {
+            if attempt < 12 && camera.hasFit {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { tryCompute(attempt: attempt + 1) }
+            } else {
+                working = false; failed = true
+            }
+            return
         }
         let pixelLines = lines.map { side in side.compactMap { a, b -> (CGPoint, CGPoint)? in
             guard let pa = camera.pixel(fromView: a), let pb = camera.pixel(fromView: b) else { return nil }
             return (pa, pb)
         } }
         let size = camera.camera.bounds.size
+        let frame = camera.freeze()
         // Wait for the engine to publish the proposed shape before the second snapshot.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             working = false
-            guard camera.isLocked, let after = camera.camera.snapshot() else { failed = true; return }
+            let after = camera.camera.snapshot() ?? before
             model.map = BrowMapSnapshot(before: before, after: after, viewSize: size, viewLines: lines,
-                                        pixelLines: pixelLines, frame: camera.freeze())
+                                        pixelLines: pixelLines, frame: camera.freeze() ?? frame)
         }
     }
 

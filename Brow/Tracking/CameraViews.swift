@@ -122,7 +122,7 @@ struct LockGate<Content: View>: View {
 
     var body: some View {
         ZStack {
-            if controller.isLocked || controller.state == .obscured && controller.lockGeneration > 0 {
+            if controller.hasFit {
                 content()
             } else {
                 ScanOverlay(controller: controller)

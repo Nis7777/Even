@@ -129,7 +129,7 @@ struct SalonCaptureView: View {
             .padding(.bottom, 32)
         }
         .overlay(alignment: .topLeading) {
-            if !model.camera.isLocked {
+            if !model.camera.hasFit {
                 CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }.padding(16)
             }
         }

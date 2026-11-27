@@ -16,3 +16,10 @@
 5. **Debug overlay.** Projected contours come from the engine; independent observed Vision edges are internal to the engine and are not exposed, so the debug overlay shows residuals, state, timestamps, rate and hint only.
 6. **`moveHandle` distance guard.** Drags farther than 25 % of brow width from the current point are ignored silently; the editor re-reads handle positions after each move.
 7. **`restore()` translation limit** is 5 mm; next-day refits that fail show the refit prompt.
+
+## Second device pass (27 Nov, evening)
+* **Outline follows the face like a filter.** After the fit, the contour is drawn from the pinned 3D mesh on every tracked frame. Vision no longer hides it; it only confirms it. A side Vision can't confirm reports `.obscured` (removal steps and Stray Finder pause); losing the face is the only thing that resets the fit. Previously a 1.3 s confirmation gap discarded the whole fit.
+* **Turn check removed from the lock gate** (owner request): the state goes straight to `.locked` after the hold. Yaw coverage is still recorded internally. This deviates from contract item 2; restore it if device accuracy data shows it is needed.
+* **Thinner, tighter outline:** stroke 0.75 pt white over a 1.6 pt soft halo; brow band capped at 28 % of brow width and grown toward the darker side, so it no longer spills into the eyelid or brow-bone shadow.
+* **Brow Map:** retries `mappingLines()` for ~3 s on fresh frames before reporting failure.
+* Handle editing is no longer cancelled by a brief `.obscured`.

@@ -24,7 +24,7 @@ struct MirrorView: View {
             LockGate(controller: camera) {
                 content
             }
-            if !camera.isLocked {
+            if !camera.hasFit {
                 VStack {
                     HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { close() }; Spacer() }
                         .padding(.horizontal, 16)
@@ -40,8 +40,9 @@ struct MirrorView: View {
         .onAppear(perform: setup)
         .onDisappear { voice.stop(); camera.camera.enableStrayFinder(false) }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
-        .onChange(of: camera.isLocked) { _, locked in
-            if locked { session?.resume(locked: true); narrate() } else { session?.pause(); voice.stopListening() }
+        .onChange(of: camera.hasFit) { _, fit in
+            // Pause only when the fit is lost, not when one side is briefly unconfirmed.
+            if fit { session?.resume(locked: true); narrate() } else { session?.pause(); voice.stopListening() }
         }
     }
 
@@ -228,7 +229,7 @@ struct MirrorView: View {
 
     /// Removal-oriented overlay is never offered during grow-out or when removal is suppressed.
     private var strayFinderAllowed: Bool {
-        prefs.removalAllowed && !growOut && zoomed && camera.isLocked
+        prefs.removalAllowed && !growOut && zoomed && camera.hasFit
     }
 
     private func stepTitle(_ s: MirrorSessionMachine) -> String {
@@ -255,7 +256,7 @@ struct MirrorView: View {
 
     /// Spoken "next" and a simultaneous tap carry the same token, so only one advances.
     private func advance(_ token: String) {
-        guard camera.isLocked, fitState == .ready, var s = session else { return }
+        guard camera.hasFit, fitState == .ready, var s = session else { return }
         guard s.advance(token: token) else { return }
         session = s
         syncSide()
@@ -264,7 +265,7 @@ struct MirrorView: View {
     }
 
     private func narrate() {
-        guard fitState == .ready, let session, camera.isLocked else { return }
+        guard fitState == .ready, let session, camera.hasFit else { return }
         let text = [stepTitle(session), stepDetail(session)].compactMap { $0 }.joined(separator: ". ")
         let listen = prefs.voiceEnabled && voiceAvailable
         voice.narrate(text, token: session.token, sound: prefs.soundEnabled, listen: listen)

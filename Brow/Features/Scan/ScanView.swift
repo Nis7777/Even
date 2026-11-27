@@ -102,7 +102,7 @@ struct ScanSetupCard: View {
                     setupRow("iphone", String(localized: "Hold your phone at eye height, about 30–40 cm away."))
                     setupRow("sun.max", String(localized: "Face even light, like a window. Avoid a bright light behind you."))
                     setupRow("scissors", String(localized: "Pull hair and glasses away from your brows and forehead."))
-                    setupRow("face.smiling", String(localized: "Relax your face, hold still for two seconds, then turn slightly each way."))
+                    setupRow("face.smiling", String(localized: "Relax your face and hold still for about two seconds."))
                 }
                 .padding(24)
             }

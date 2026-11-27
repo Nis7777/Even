@@ -160,33 +160,33 @@ final class Tracker {
                     valid[side] = false; residuals[side] = nil
                 }
             }
-            guard valid[side] else {
-                rings.append([]); previousCandidates[side] = []; stableCandidates[side] = []; continue
-            }
+            // Like a face filter, the outline follows the tracked 3D mesh every frame. Vision only
+            // confirms it; an unconfirmed side stays drawn but blocks the locked (removal-safe) state.
+            if !valid[side] { previousCandidates[side] = []; stableCandidates[side] = [] }
             let points = shape.sides[side].compactMap { $0.point(mesh.vertices) }
             if filters[side].count != points.count {
                 filters[side] = points.map { LocalFilter(value:$0,time:now) }
             }
             let ring = points.indices.map { i in mesh.project(filters[side][i].sample(points[i],now)) }
             rings.append(ring)
-            if strays && observing {
+            if strays && observing && valid[side] {
                 let found = Observe.strays(ring,luma)
                 stableCandidates[side] = found.filter { p in previousCandidates[side].contains { simd_distance($0,p)<2.5 } }
                 previousCandidates[side] = found
             }
-            if strays { dots += stableCandidates[side] }
+            if strays && valid[side] { dots += stableCandidates[side] }
         }
-        if valid.contains(false) {
-            if badSince == nil { badSince = now }
-            if now-(badSince ?? now)>1.3 { reset(); return output(.holdStill,hint:"Keep both brows uncovered.") }
-            return output(.obscured,1,rings)
-        }
-        badSince = nil
+        // The fit stays pinned to the mesh while ARKit tracks the face; only losing the face resets it.
+        // Sides Vision cannot currently confirm report .obscured so guidance can pause removal steps.
         if observing {
             if yaw < -0.09 { turned[0] = true }
             if yaw > 0.09 { turned[1] = true }
         }
-        let locked = turned.allSatisfy { $0 }
-        return output(locked ? .locked : .turnSlowly,1,rings,locked ? dots : [])
+        if valid.contains(false) {
+            if badSince == nil { badSince = now }
+            return output(.obscured,1,rings)
+        }
+        badSince = nil
+        return output(.locked,1,rings,dots)
     }
 }

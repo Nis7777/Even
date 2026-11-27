@@ -42,7 +42,10 @@ final class CameraController {
         camera.onUpdate = { [weak self] r in MainActor.assumeIsolated { self?.receive(r) } }
     }
 
+    /// Fit confirmed by fresh image observations on both sides (required for removal guidance).
     var isLocked: Bool { state == .locked }
+    /// A fit exists and follows the face mesh, even if one side is momentarily unconfirmed.
+    var hasFit: Bool { state == .locked || (state == .obscured && lockGeneration > 0) }
 
     func start() {
         guard !isRunning, !fixtureMode else { return }
@@ -80,7 +83,8 @@ final class CameraController {
         if r.state != previous {
             state = r.state
             stateSince = Date()
-            if r.state == .locked { lockGeneration += 1 }
+            // A fresh fit, not a re-confirmation after a brief .obscured, starts a new lock generation.
+            if r.state == .locked && previous != .obscured { lockGeneration += 1 }
         }
         updateTimes.append(Date())
         if updateTimes.count > 30 { updateTimes.removeFirst(updateTimes.count - 30) }

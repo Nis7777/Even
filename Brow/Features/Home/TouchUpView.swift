@@ -35,7 +35,7 @@ struct TouchUpView: View {
                     .padding(.bottom, 28)
                 }
             }
-            if !camera.isLocked {
+            if !camera.hasFit {
                 VStack { HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }.padding(16); Spacer() }
             }
         }

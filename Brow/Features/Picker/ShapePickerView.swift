@@ -32,7 +32,7 @@ struct ShapePickerView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if !camera.isLocked {
+            if !camera.hasFit {
                 CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }
                     .padding(.leading, 16).padding(.top, 8)
             }
@@ -44,7 +44,7 @@ struct ShapePickerView: View {
         }
         .onChange(of: camera.lockGeneration) { _, g in onLock(g) }
         .onChange(of: camera.state) { _, state in
-            if fineTuning && state != .locked { camera.camera.endEditing(); fineTuning = false; staleEdit = true }
+            if fineTuning && !camera.hasFit { camera.camera.endEditing(); fineTuning = false; staleEdit = true }
         }
         .sheet(isPresented: $showSave) { SaveShapeSheet(design: design, shade: fillOn ? shade : nil) }
         .alert("Tracking was interrupted", isPresented: $staleEdit) {
@@ -241,7 +241,7 @@ struct ShapePickerView: View {
         let original = design
         var queue = StyleID.allCases
         func step() {
-            guard camera.isLocked, let style = queue.first else {
+            guard camera.hasFit, let style = queue.first else {
                 design = original; apply(); generating = false; return
             }
             queue.removeFirst()
@@ -294,7 +294,7 @@ struct HandleEditor: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                             .position(points[i])
                             .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
-                                guard controller.isLocked else { onStale(); return }
+                                guard controller.hasFit else { onStale(); return }
                                 controller.camera.moveHandle(side: side.engine, index: i, to: g.location)
                                 points = controller.camera.handlePositions(side: side.engine)
                             })
