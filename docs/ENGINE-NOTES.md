@@ -42,3 +42,8 @@
 * `Observe.samples` 9 → 13 points per edge (up to a quarter of columns may be interpolated). Profiles saved with 9-point shapes fail registration and ask for a refit.
 * Live drawing, stills, exports and the welcome art use the same closed centripetal Catmull–Rom curve through the contour points (geometry unchanged at the points).
 * Editor: six independent points — start top, start bottom, top middle, arch, under arch, tail (tail moves both end points). Pinch to zoom (1–3×), tap to select, 0.5 pt arrow nudges, Thinner/Thicker.
+
+## Full-resolution frozen still (27 Nov, night)
+* The session uses `ARFaceTrackingConfiguration.recommendedVideoFormatForHighResolutionFrameCapturing` when available.
+* `beginEditing()` immediately freezes the best video frame, then calls `ARSession.captureHighResolutionFrame`. When the still arrives it replaces the frozen frame: oriented, downscaled to ≤ 3000 px (`stillMaxDimension`), with the outline re-projected through that still's own face mesh (`FaceFrame.scaled(by:)` scales intrinsics and pixels). `onFrozenFrameChanged` lets the editor re-read handle positions. Exports and touch-up baselines then use the full-resolution image.
+* If the device can't capture a still, the video frame stays. Verify on device: capture latency, memory, and that the outline lands exactly on the brow in the upgraded still.

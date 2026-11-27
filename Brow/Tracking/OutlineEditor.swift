@@ -103,6 +103,7 @@ struct OutlineEditor: View {
             refresh(recomputeArch: true)
         }
         .onChange(of: side) { _, _ in refresh(recomputeArch: true) }
+        .onChange(of: controller.frozenFrameVersion) { _, _ in refresh(recomputeArch: dragBase == nil) }
     }
 
     // MARK: Views

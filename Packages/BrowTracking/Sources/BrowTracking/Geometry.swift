@@ -28,11 +28,11 @@ struct FaceFrame {
     let anchorID: UUID
     let vertices: [V3]
     let indices: [Int16]
-    let projection: simd_float3x3
+    private(set) var projection: simd_float3x3
     let view: simd_float4x4
-    let width: Float
-    let height: Float
-    let pixels: [V2]
+    private(set) var width: Float
+    private(set) var height: Float
+    private(set) var pixels: [V2]
     let depths: [Float]
 
     let clockwise: Bool
@@ -71,6 +71,15 @@ struct FaceFrame {
         if let a, !isWearerLeft(a) { return [b,a] }
         if let b, isWearerLeft(b) { return [b,a] }
         return [a,b]
+    }
+
+    /// Same geometry expressed in an image resized by `f` (for a downscaled full-resolution still).
+    func scaled(by f: Float) -> FaceFrame {
+        var copy = self
+        copy.projection = simd_float3x3(diagonal: SIMD3<Float>(f,f,1)) * projection
+        copy.width = width*f; copy.height = height*f
+        copy.pixels = pixels.map { $0*f }
+        return copy
     }
 
     func project(_ point: V3) -> V2 {

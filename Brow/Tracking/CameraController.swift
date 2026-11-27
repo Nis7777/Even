@@ -20,6 +20,8 @@ final class CameraController {
     /// Incremented on each fresh lock so screens can react once per lock.
     private(set) var lockGeneration = 0
     var debugOverlay = false
+    /// Changes when the frozen editing frame is replaced by the full-resolution still.
+    private(set) var frozenFrameVersion = 0
 
     /// The instruction on screen. Changes between "hold" instructions must persist for 0.7 s before
     /// they replace the current one, so a single noisy frame never makes the text flicker.
@@ -40,6 +42,7 @@ final class CameraController {
         camera.contentMode = .redraw
         // The engine delivers updates on the main thread.
         camera.onUpdate = { [weak self] r in MainActor.assumeIsolated { self?.receive(r) } }
+        camera.onFrozenFrameChanged = { [weak self] in MainActor.assumeIsolated { self?.frozenFrameVersion += 1 } }
     }
 
     /// Fit confirmed by fresh image observations on both sides (required for removal guidance).

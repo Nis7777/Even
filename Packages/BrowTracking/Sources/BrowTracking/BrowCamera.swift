@@ -39,6 +39,11 @@ private struct Packet {
 /// Main-thread API. Mount one instance in a UIViewRepresentable. AR and Vision run on the serial worker.
 public final class BrowCamera: UIView, ARSessionDelegate {
     public var onUpdate: ((TrackingResult) -> Void)?
+    /// Called on the main thread when the frozen editing frame is replaced (e.g. by the full-resolution
+    /// still), so overlays can re-read `handlePositions(side:)`.
+    public var onFrozenFrameChanged: (() -> Void)?
+    /// Longest side of the full-resolution still kept for editing and export (memory and draw cost).
+    public var stillMaxDimension: CGFloat = 3000
     public var activeSide: BrowSide? { didSet { setNeedsDisplay() } }
     public var zoom: CGFloat = 1 { didSet { setNeedsDisplay() } }
     public var fillColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -79,6 +84,10 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             self.session.delegate = self
             let config = ARFaceTrackingConfiguration()
             config.maximumNumberOfTrackedFaces = 1
+            // The format Apple recommends for high-resolution still capture (also sharper live video).
+            if let format = ARFaceTrackingConfiguration.recommendedVideoFormatForHighResolutionFrameCapturing {
+                config.videoFormat = format
+            }
             self.session.run(config, options: [.resetTracking,.removeExistingAnchors])
             self.publish(.lookingForFace)
         } }
@@ -112,9 +121,57 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             }
         }
         editing = true
+        upgradeFrozenFrame()
         return true
     }
     public func endEditing() { editing = false }
+
+    /// Replace the frozen frame with a full-resolution still taken now, projected through that still's
+    /// own face mesh so the outline stays exact. Keeps the video frame if the device can't capture one.
+    private func upgradeFrozenFrame() {
+        guard let anchorID = packet?.mesh?.anchorID else { return }
+        session.captureHighResolutionFrame { [weak self] frame, error in
+            guard let self, let frame, error == nil else { return }
+            self.worker.async {
+                guard let still = self.makeStill(frame) else { return }
+                DispatchQueue.main.async { self.installStill(still, anchorID: anchorID) }
+            }
+        }
+    }
+
+    private func makeStill(_ frame: ARFrame) -> (image: CGImage, mesh: FaceFrame, trueView: Bool)? {
+        guard let anchor = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, anchor.isTracked else { return nil }
+        let arDisplay = frame.displayTransform(for:.portrait,viewportSize:CGSize(width:320,height:480))
+        let clockwise = arDisplay.b > 0
+        let trueView = arDisplay.a*arDisplay.d - arDisplay.b*arDisplay.c < 0
+        let mesh = FaceFrame(frame,anchor,clockwise:clockwise)
+        let oriented = CIImage(cvPixelBuffer: frame.capturedImage).oriented(clockwise ? .right : .left)
+        let longest = max(oriented.extent.width, oriented.extent.height)
+        guard longest > 0 else { return nil }
+        let factor = min(1, stillMaxDimension/longest)
+        guard let full = ci.createCGImage(oriented, from: oriented.extent) else { return nil }
+        guard factor < 1 else { return (full, mesh, trueView) }
+        // Downscale with high-quality interpolation; the mesh projection is scaled to match.
+        let w = Int((CGFloat(full.width)*factor).rounded()), h = Int((CGFloat(full.height)*factor).rounded())
+        guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
+                                  space:full.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(full,in:CGRect(x:0,y:0,width:w,height:h))
+        guard let scaled = ctx.makeImage() else { return nil }
+        return (scaled, mesh.scaled(by: Float(CGFloat(w)/CGFloat(full.width))), trueView)
+    }
+
+    private func installStill(_ still: (image: CGImage, mesh: FaceFrame, trueView: Bool), anchorID: UUID) {
+        guard editing, let p = packet, still.mesh.anchorID == anchorID, still.trueView == p.trueView,
+              let shape = p.result.shape else { return }
+        let rings = shape.sides.map { side in side.compactMap { $0.point(still.mesh.vertices).map(still.mesh.project) } }
+        guard rings.allSatisfy({ $0.count == Observe.samples*2 }) else { return }
+        packet = Packet(image:still.image,rings:rings,strays:[],result:p.result,mesh:still.mesh,baseline:p.baseline,
+                        trueView:p.trueView,sharpest:p.sharpest,reference:p.reference)
+        setNeedsDisplay()
+        onFrozenFrameChanged?()
+    }
     /// Freeze a tracked frame for user-placed start, arch and tail landmarks on each brow.
     public func beginManualPlacement() -> Bool {
         guard packet?.mesh != nil, packet?.result.state == .holdStill else { return false }
