@@ -22,6 +22,9 @@ final class CameraController {
     var debugOverlay = false
     /// Changes when the frozen editing frame is replaced by the full-resolution still.
     private(set) var frozenFrameVersion = 0
+    /// True while a steady full-resolution photo is being taken; `stillRetry` after a moved attempt.
+    private(set) var capturingStill = false
+    private(set) var stillRetry = false
 
     /// The instruction on screen. Changes between "hold" instructions must persist for 0.7 s before
     /// they replace the current one, so a single noisy frame never makes the text flicker.
@@ -64,6 +67,7 @@ final class CameraController {
         camera.activeSide = nil
         camera.zoom = 1
         camera.fillColor = nil
+        capturingStill = false
         camera.stop()
         state = .idle; progress = 0; hint = nil; result = nil
         cue = ScanCue(state: .idle, progress: 0, hint: nil); pendingCue = nil
@@ -126,6 +130,33 @@ final class CameraController {
     }
 
     // MARK: Capture helpers
+
+    /// Takes a full-resolution photo while the wearer keeps facing the phone, retrying if they moved.
+    /// `done(true)` means a steady still is ready for `beginEditing`; false falls back to the video frame.
+    func captureSteadyStill(maxAttempts: Int = 3, done: @escaping (Bool) -> Void) {
+        capturingStill = true
+        stillRetry = false
+        var attempt = 0
+        func tryOnce() {
+            attempt += 1
+            camera.captureStill { [weak self] ok in
+                MainActor.assumeIsolated {
+                    guard let self, self.capturingStill else { return }
+                    if ok || attempt >= maxAttempts || !self.hasFit {
+                        self.capturingStill = false
+                        if ok { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                        done(ok)
+                        return
+                    }
+                    self.stillRetry = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { tryOnce() }
+                }
+            }
+        }
+        tryOnce()
+    }
+
+    func cancelStillCapture() { capturingStill = false }
 
     /// Frozen, upright, unmirrored frame with contours in its pixel space.
     func freeze() -> FrozenFrame? {

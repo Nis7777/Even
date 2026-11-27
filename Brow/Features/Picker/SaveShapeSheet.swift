@@ -137,6 +137,13 @@ struct SalonCaptureView: View {
                     VStack(spacing: 12) {
                         HStack { CameraIconButton(title: String(localized: "Close"), symbol: "xmark") { model.back() }; Spacer() }
                             .padding(.horizontal, 16)
+                        if camera.capturingStill {
+                            Label(camera.stillRetry ? "Hold still a moment longer" : "Keep looking at the phone · taking a sharp photo",
+                                  systemImage: "camera.aperture")
+                                .font(.headline).foregroundStyle(.white).multilineTextAlignment(.center)
+                                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 24)
+                        }
                         Spacer()
                         Text(saved ? "Salon shape saved" : "This is your shape as it is now.")
                             .font(.headline).foregroundStyle(.white)
@@ -144,6 +151,7 @@ struct SalonCaptureView: View {
                         if let error { Text(error).foregroundStyle(.white).padding(8).background(.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }
                         if !saved {
                             Button("Check and save") { startReview() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
+                                .disabled(camera.capturingStill)
                         } else {
                             Button("Done") { model.resetTo(.home) }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 24)
                         }
@@ -164,10 +172,15 @@ struct SalonCaptureView: View {
         if g > handled { handled = g; camera.camera.useShape(nil) }
     }
 
+    /// Photo first (the wearer is still facing the phone), then freeze on it for the check.
     private func startReview() {
-        guard camera.camera.beginEditing(sharpest: true) else { error = String(localized: "Hold still until your brows are locked."); return }
         error = nil
-        focus(.left)
+        camera.captureSteadyStill { _ in
+            guard camera.camera.beginEditing(sharpest: true, upgrade: false) else {
+                error = String(localized: "Hold still until your brows are locked."); return
+            }
+            focus(.left)
+        }
     }
 
     private func focus(_ side: Side) {

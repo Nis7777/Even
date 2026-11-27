@@ -44,6 +44,8 @@ public final class BrowCamera: UIView, ARSessionDelegate {
     public var onFrozenFrameChanged: (() -> Void)?
     /// Longest side of the full-resolution still kept for editing and export (memory and draw cost).
     public var stillMaxDimension: CGFloat = 3000
+    /// A steady full-resolution still taken before editing, used by the next `beginEditing`.
+    private var pendingStill: (image: CGImage, mesh: FaceFrame, trueView: Bool)?
     public var activeSide: BrowSide? { didSet { setNeedsDisplay() } }
     public var zoom: CGFloat = 1 { didSet { setNeedsDisplay() } }
     public var fillColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -103,26 +105,65 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         callbacks.sync {}
         worker.sync { tracking = Tracker(); lastProcessed = -.infinity }
         deliveryLock.lock(); pending = nil; deliveryLock.unlock()
-        editing = false; designBase = nil; packet = nil; setNeedsDisplay()
+        editing = false; designBase = nil; packet = nil; pendingStill = nil; setNeedsDisplay()
     }
     deinit { session.pause(); NotificationCenter.default.removeObserver(self) }
     public func recalibrate() { worker.async { self.tracking.reset() } }
-    /// Freeze the display for editing. With `sharpest`, freeze on the crispest, most frontal frame of
-    /// the calibration hold (projected exactly with that frame's own mesh) instead of the latest frame.
-    public func beginEditing(sharpest: Bool = false) -> Bool {
-        guard var p = packet, p.result.state == .locked else { return false }
-        if sharpest, let best = p.sharpest, best.mesh.anchorID == p.mesh?.anchorID, let shape = p.result.shape {
-            let rings = shape.sides.map { side in side.compactMap { $0.point(best.mesh.vertices).map(best.mesh.project) } }
-            if rings.allSatisfy({ $0.count == Observe.samples*2 }) {
-                p = Packet(image:best.image,rings:rings,strays:[],result:p.result,mesh:best.mesh,baseline:p.baseline,
-                           trueView:p.trueView,sharpest:p.sharpest,reference:p.reference)
-                packet = p
-                setNeedsDisplay()
-            }
+    /// Freeze the display for editing. Uses, in order: a steady full-resolution still taken with
+    /// `captureStill`, the sharpest calibration frame (`sharpest`), or the current frame. With `upgrade`,
+    /// a video frame is replaced by a full-resolution still if the face has not moved meanwhile.
+    public func beginEditing(sharpest: Bool = false, upgrade: Bool = true) -> Bool {
+        guard var p = packet, p.result.state == .locked, let shape = p.result.shape else { return false }
+        func project(_ mesh: FaceFrame) -> [[V2]]? {
+            let rings = shape.sides.map { side in side.compactMap { $0.point(mesh.vertices).map(mesh.project) } }
+            return rings.allSatisfy({ $0.count == Observe.samples*2 }) ? rings : nil
+        }
+        if let still = pendingStill, still.mesh.anchorID == p.mesh?.anchorID, still.trueView == p.trueView,
+           let rings = project(still.mesh) {
+            pendingStill = nil
+            packet = Packet(image:still.image,rings:rings,strays:[],result:p.result,mesh:still.mesh,baseline:p.baseline,
+                            trueView:p.trueView,sharpest:p.sharpest,reference:p.reference)
+            setNeedsDisplay()
+            editing = true
+            return true
+        }
+        if sharpest, let best = p.sharpest, best.mesh.anchorID == p.mesh?.anchorID, let rings = project(best.mesh) {
+            p = Packet(image:best.image,rings:rings,strays:[],result:p.result,mesh:best.mesh,baseline:p.baseline,
+                       trueView:p.trueView,sharpest:p.sharpest,reference:p.reference)
+            packet = p
+            setNeedsDisplay()
         }
         editing = true
-        upgradeFrozenFrame()
+        if upgrade { upgradeFrozenFrame() }
         return true
+    }
+
+    /// Take a full-resolution still now, while the wearer is still facing the phone. Calls back on the
+    /// main thread with true only if the face stayed steady from the request until the still arrived,
+    /// so the still is sharp and its outline exact; the next `beginEditing` then uses it.
+    public func captureStill(completion: @escaping (Bool) -> Void) {
+        guard let start = packet?.mesh, packet?.result.state == .locked else { completion(false); return }
+        pendingStill = nil
+        session.captureHighResolutionFrame { [weak self] frame, error in
+            guard let self else { return }
+            guard let frame, error == nil else { DispatchQueue.main.async { completion(false) }; return }
+            self.worker.async {
+                let still = self.makeStill(frame)
+                DispatchQueue.main.async {
+                    guard let still, still.mesh.anchorID == start.anchorID,
+                          Self.steady(start.view, still.mesh.view),
+                          let live = self.packet?.mesh, Self.steady(live.view, still.mesh.view) else { completion(false); return }
+                    self.pendingStill = still
+                    completion(true)
+                }
+            }
+        }
+    }
+
+    /// Face-to-camera pose change small enough (8 mm, ~4°) that a still taken between them is sharp.
+    static func steady(_ a: simd_float4x4, _ b: simd_float4x4) -> Bool {
+        let d = simd_distance(SIMD3(a.columns.3.x,a.columns.3.y,a.columns.3.z), SIMD3(b.columns.3.x,b.columns.3.y,b.columns.3.z))
+        return d < 0.008 && abs(simd_dot(simd_quatf(a).vector, simd_quatf(b).vector)) > 0.9993
     }
     public func endEditing() { editing = false }
 
@@ -163,8 +204,8 @@ public final class BrowCamera: UIView, ARSessionDelegate {
     }
 
     private func installStill(_ still: (image: CGImage, mesh: FaceFrame, trueView: Bool), anchorID: UUID) {
-        guard editing, let p = packet, still.mesh.anchorID == anchorID, still.trueView == p.trueView,
-              let shape = p.result.shape else { return }
+        guard editing, let p = packet, let frozen = p.mesh, still.mesh.anchorID == anchorID, still.trueView == p.trueView,
+              Self.steady(frozen.view, still.mesh.view), let shape = p.result.shape else { return }
         let rings = shape.sides.map { side in side.compactMap { $0.point(still.mesh.vertices).map(still.mesh.project) } }
         guard rings.allSatisfy({ $0.count == Observe.samples*2 }) else { return }
         packet = Packet(image:still.image,rings:rings,strays:[],result:p.result,mesh:still.mesh,baseline:p.baseline,

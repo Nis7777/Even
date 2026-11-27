@@ -8,7 +8,8 @@ struct ScanView: View {
     @State private var handledLock = 0
     @State private var edited = false
 
-    enum Stage: Equatable { case setup, live, manual, review(Side) }
+    enum Stage: Equatable { case setup, live, capturing, manual, review(Side) }
+    @State private var photoTaken = false
 
     private var camera: CameraController { model.camera }
 
@@ -20,6 +21,8 @@ struct ScanView: View {
                     .transition(.opacity)
             case .manual:
                 ManualPlacementView(controller: camera) { stage = .live }
+            case .capturing:
+                capturing
             case .review(let side):
                 review(side)
             case .live:
@@ -93,7 +96,8 @@ struct ScanView: View {
             VStack(spacing: 10) {
                 VStack(spacing: 4) {
                     Text(side == .left ? "Check your left brow" : "Check your right brow").font(.headline)
-                    Text("Drag the dots onto the edge of your hairs.")
+                    Text(photoTaken ? "Photo taken — you can bring the phone closer now. Drag the dots onto the edge of your hairs."
+                                    : "Drag the dots onto the edge of your hairs.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white)
@@ -116,14 +120,49 @@ struct ScanView: View {
         .ignoresSafeArea()
     }
 
-    /// On a fresh lock, freeze the frame and zoom onto the first brow for confirmation.
+    /// Live view with the outline while the full-resolution photo is taken. People tend to pull the
+    /// phone toward them as soon as something changes, so the photo is taken before the review opens.
+    private var capturing: some View {
+        VStack(spacing: 8) {
+            Label(camera.stillRetry ? "Hold still a moment longer" : "Keep looking at the phone", systemImage: "camera.aperture")
+                .font(.headline)
+            Text("Taking a sharp photo of your brows…").font(.subheadline)
+            ProgressView().tint(.white)
+        }
+        .foregroundStyle(.white)
+        .padding(16)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 24)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, 70)
+        .accessibilityElement(children: .combine)
+        .onAppear { UIAccessibility.post(notification: .announcement, argument: String(localized: "Keep looking at the phone. Taking a photo.")) }
+    }
+
+    /// On a fresh lock: take a steady full-resolution photo first, then freeze on it for review.
     private func beginReview(_ generation: Int) {
         guard generation > handledLock, camera.isLocked, stage == .live else { return }
         handledLock = generation
-        guard camera.camera.beginEditing(sharpest: true) else { return }
-        edited = false
-        focus(.left)
-        stage = .review(.left)
+        stage = .capturing
+        camera.captureSteadyStill { ok in
+            photoTaken = ok
+            openReview(attempt: 0)
+        }
+    }
+
+    /// Opening needs the fit confirmed; wait briefly if one side is momentarily unconfirmed.
+    private func openReview(attempt: Int) {
+        guard stage == .capturing else { return }
+        if camera.camera.beginEditing(sharpest: true, upgrade: false) {
+            edited = false
+            focus(.left)
+            stage = .review(.left)
+        } else if attempt < 10 && camera.hasFit {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { openReview(attempt: attempt + 1) }
+        } else {
+            stage = .live
+            camera.recalibrate()
+        }
     }
 
     private func focus(_ side: Side) {
