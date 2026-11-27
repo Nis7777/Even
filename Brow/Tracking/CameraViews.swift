@@ -51,7 +51,6 @@ struct ScanOverlay: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: cue.title)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
     }
@@ -101,6 +100,7 @@ struct TrackingDebugOverlay: View {
                 Text("L mm " + m.left.map { String(format: "%.1f", $0) }.joined(separator: " "))
                 Text("R mm " + m.right.map { String(format: "%.1f", $0) }.joined(separator: " "))
             }
+            Text(r?.diagnostics ?? "no face")
             Text("since \(controller.stateSince.formatted(date: .omitted, time: .standard))")
         }
         .font(.system(size: 10, design: .monospaced))

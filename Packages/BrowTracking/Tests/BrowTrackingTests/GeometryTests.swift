@@ -19,5 +19,11 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(m[1],3,accuracy:0.001)
         XCTAssertEqual(m[4],2,accuracy:0.001)
     }
+    func testGapFillingKeepsColumnPositions() throws {
+        let xs: [Float] = [0,10,20,30]
+        let filled = try XCTUnwrap(Observe.fillGaps([nil,[10,4],nil,[30,8]], xs))
+        XCTAssertEqual(filled[0], [0,4])
+        XCTAssertEqual(filled[2], [20,6])
+        XCTAssertNil(Observe.fillGaps([nil,nil], [0,1]))
+    }
 }
-

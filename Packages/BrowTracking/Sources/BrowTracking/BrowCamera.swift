@@ -17,6 +17,8 @@ public struct TrackingResult {
     public let shape: BrowShape?
     public let residualPixels: [Float?]
     public internal(set) var guidance: String?
+    /// Debug text: camera orientation decision and whether the face geometry agrees with it.
+    public internal(set) var diagnostics: String? = nil
 }
 
 private struct Packet {
@@ -26,6 +28,7 @@ private struct Packet {
     let result: TrackingResult
     let mesh: FaceFrame?
     let baseline: BrowShape?
+    var trueView = true
 }
 
 /// Main-thread API. Mount one instance in a UIViewRepresentable. AR and Vision run on the serial worker.
@@ -52,6 +55,10 @@ public final class BrowCamera: UIView, ARSessionDelegate {
     private let deliveryLock = NSLock()
     private var pending: (Packet?,TrackingState)?
     private var deliveryScheduled = false
+    /// Whether the oriented camera image is a camera's-eye (unmirrored) view. Taken from ARKit's own
+    /// portrait display transform (a reflection there means the buffer still needs mirroring), so the
+    /// display mirrors only when needed and selfie mirroring is applied exactly once on every device.
+    private var imageIsTrueView = true
 
     public func start() {
         precondition(Thread.isMainThread)
@@ -151,16 +158,21 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         var rings = packet.rings; rings[side.rawValue][index] = candidate
         let r = packet.result
         let updated = TrackingResult(state:r.state,progress:r.progress,visibleSides:r.visibleSides,measurements:r.measurements,shape:shape,residualPixels:r.residualPixels)
-        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline)
+        packet = Packet(image:packet.image,rings:rings,strays:[],result:updated,mesh:mesh,baseline:packet.baseline,trueView:packet.trueView)
         self.packet = packet
         useShape(shape); setNeedsDisplay()
     }
     /// Host addition: upright-pixel → view-point transform of the displayed frame (selfie mirror and zoom
     /// included). Lets the app convert view-space guides into the pixel space of captureFrame() without
     /// duplicating the engine's display math. nil before the first frame or with an empty view.
+    /// The pixel space is that of `captureFrame()` (upright, unmirrored).
     public func imageToViewTransform() -> CGAffineTransform? {
-        guard let packet else { return nil }
-        return transform(for: packet)
+        guard let packet, let t = transform(for: packet) else { return nil }
+        return captureFlip(width: CGFloat(packet.image.width)).concatenating(t)
+    }
+    /// Maps capture (unmirrored) pixels to oriented-image pixels; identity when they are the same.
+    private func captureFlip(width: CGFloat) -> CGAffineTransform {
+        imageIsTrueView ? .identity : CGAffineTransform(a:-1,b:0,c:0,d:1,tx:width,ty:0)
     }
     public func snapshot() -> UIImage? {
         guard packet != nil, bounds.width > 0, bounds.height > 0 else { return nil }
@@ -169,7 +181,18 @@ public final class BrowCamera: UIView, ARSessionDelegate {
     /// Full-resolution, upright, unmirrored image plus contours in the same top-left pixel coordinates.
     public func captureFrame() -> (CGImage,[[CGPoint]])? {
         guard let p = packet, p.result.state == .locked else { return nil }
-        return (p.image,p.rings.map { ring in ring.map { CGPoint(x:CGFloat($0.x),y:CGFloat($0.y)) } })
+        let rings = p.rings.map { ring in ring.map { CGPoint(x:CGFloat($0.x),y:CGFloat($0.y)) } }
+        guard !imageIsTrueView else { return (p.image,rings) }
+        // The camera buffer arrived mirrored: flip once so the capture is a camera's-eye view.
+        let w = p.image.width, h = p.image.height
+        guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
+                                  space:p.image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x:CGFloat(w),y:0); ctx.scaleBy(x:-1,y:1)
+        ctx.draw(p.image,in:CGRect(x:0,y:0,width:w,height:h))
+        guard let flipped = ctx.makeImage() else { return nil }
+        let flip = captureFlip(width:CGFloat(w))
+        return (flipped,rings.map { $0.map { $0.applying(flip) } })
     }
     func changeDesign(_ transform: (FaceFrame,BrowShape) -> BrowShape?) {
         guard let mesh = packet?.mesh, let shape = designBase ?? packet?.baseline, let updated = transform(mesh,shape) else { return }
@@ -204,22 +227,27 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         guard frame.timestamp-lastProcessed >= 1/30.5 else { return }
         lastProcessed = frame.timestamp
         let buffer = frame.capturedImage
-        let clockwise = frame.displayTransform(for:.portrait,viewportSize:CGSize(width:320,height:480)).b > 0
+        let arDisplay = frame.displayTransform(for:.portrait,viewportSize:CGSize(width:320,height:480))
+        let clockwise = arDisplay.b > 0
+        let trueView = arDisplay.a*arDisplay.d - arDisplay.b*arDisplay.c < 0
         let orientation: CGImagePropertyOrientation = clockwise ? .right : .left
         let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
         guard let cg = ci.createCGImage(image,from: image.extent) else { return }
         guard let anchor = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, anchor.isTracked else {
             tracking.reset()
             let result = TrackingResult(state:.lookingForFace,progress:0,visibleSides:[],measurements:nil,shape:nil,residualPixels:[nil,nil])
-            display(Packet(image:cg,rings:[[],[]],strays:[],result:result,mesh:nil,baseline:nil), state: .lookingForFace); return
+            display(Packet(image:cg,rings:[[],[]],strays:[],result:result,mesh:nil,baseline:nil,trueView:trueView), state: .lookingForFace); return
         }
         let mesh = FaceFrame(frame,anchor,clockwise:clockwise)
         CVPixelBufferLockBaseAddress(buffer,.readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
         guard let address = CVPixelBufferGetBaseAddressOfPlane(buffer,0) else { return }
         let luma = Luma(bytes: UnsafePointer(address.assumingMemoryBound(to: UInt8.self)),stride: CVPixelBufferGetBytesPerRowOfPlane(buffer,0),width: Int(mesh.width),height: Int(mesh.height),clockwise:clockwise)
-        let output = tracking.update(frame,anchor,mesh,luma,showStrays)
-        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base),state: output.result.state)
+        var output = tracking.update(frame,anchor,mesh,luma,showStrays,trueView:trueView)
+        var result = output.result
+        result.diagnostics = "trueView \(trueView) geometryAgrees \(mesh.wearerLeftOnImageRight == trueView) rotate \(clockwise ? "right" : "left")"
+        output = FrameOutput(rings:output.rings,strays:output.strays,result:result)
+        display(Packet(image:cg,rings:output.rings,strays:output.strays,result:output.result,mesh:mesh,baseline:tracking.base,trueView:trueView),state: output.result.state)
     }
     private func display(_ next: Packet?, state: TrackingState) {
         deliveryLock.lock()
@@ -234,6 +262,7 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             self.deliveryLock.unlock()
             guard self.running, let (next,state) = item else { return }
             if next?.baseline == nil { self.designBase = nil }
+            if let next { self.imageIsTrueView = next.trueView }
             if self.editing, next?.mesh?.anchorID == self.packet?.mesh?.anchorID,
                state == .locked || state == .holdStill || state == .turnSlowly { return }
             self.editing = false
@@ -255,9 +284,15 @@ public final class BrowCamera: UIView, ARSessionDelegate {
             let mean = points.reduce(V2.zero,+)/Float(points.count)
             center = CGPoint(x:CGFloat(mean.x),y:CGFloat(mean.y))
         }
-        let dx = min(w*scale,max(bounds.width,bounds.midX+center.x*scale))
         let dy = min(0,max(bounds.height-h*scale,bounds.midY-center.y*scale))
-        return CGAffineTransform(a:-scale,b:0,c:0,d:scale,tx:dx,ty:dy)
+        if imageIsTrueView {
+            // Mirror a camera's-eye image so the wearer's left appears on the screen's left.
+            let dx = min(w*scale,max(bounds.width,bounds.midX+center.x*scale))
+            return CGAffineTransform(a:-scale,b:0,c:0,d:scale,tx:dx,ty:dy)
+        }
+        // Already mirrored by the camera pipeline: show it as is.
+        let dx = max(bounds.width-w*scale,min(0,bounds.midX-center.x*scale))
+        return CGAffineTransform(a:scale,b:0,c:0,d:scale,tx:dx,ty:dy)
     }
     public override func draw(_ rect: CGRect) {
         UIColor.black.setFill(); UIRectFill(bounds)

@@ -32,34 +32,54 @@ enum Observe {
             let span = sorted.last!.x - sorted.first!.x
             guard span > 12 else { return nil }
             // Trace hair bands in vertical columns around the sparse Vision landmark band.
-            var top = [V2](), bottom = [V2]()
+            // A column may fail (glare, a stray hair, the band touching the window); up to two
+            // failed columns are filled from their neighbours instead of discarding the brow.
+            var top = [V2?](), bottom = [V2?](), xs = [Float]()
+            let radius = max(5,Int(span*0.22))
             for i in 0..<samples {
                 let fraction = 0.04 + 0.92*Float(i)/Float(samples-1)
                 let x = sorted[0].x + span*fraction
+                xs.append(x)
                 let near = sorted.sorted { abs($0.x-x) < abs($1.x-x) }.prefix(2)
                 let center = near.map(\.y).reduce(0,+)/Float(near.count)
-                let radius = max(4,Int(span*0.16))
                 let column = (-radius...radius).map { dy -> Float in
                     let p = V2(x,center+Float(dy))
                     return (luma.value(p-V2(1,0))+luma.value(p)+luma.value(p+V2(1,0)))/3
                 }
                 let ranked = column.sorted()
                 let dark = ranked[ranked.count/6], light = ranked[ranked.count*5/6]
-                guard light-dark > 9, light > 35 else { return nil }
                 let threshold = dark + (light-dark)*0.48
-                let seed = column.indices.filter { column[$0] <= threshold }.min { abs($0-radius) < abs($1-radius) }
-                guard let seed else { return nil }
+                guard light-dark > 7, light > 30,
+                      let seed = column.indices.filter({ column[$0] <= threshold }).min(by: { abs($0-radius) < abs($1-radius) })
+                else { top.append(nil); bottom.append(nil); continue }
                 var a = seed, b = seed
                 while a > 0 && column[a-1] <= threshold { a -= 1 }
                 while b+1 < column.count && column[b+1] <= threshold { b += 1 }
-                guard a > 0, b+1 < column.count else { return nil }
+                guard a > 0, b+1 < column.count, b-a >= 1 else { top.append(nil); bottom.append(nil); continue }
                 top.append(V2(x,center+Float(a-radius)))
                 bottom.append(V2(x,center+Float(b-radius)))
             }
-            if xMean(sorted) < Float(luma.height)*Float(box.midX) { top.reverse(); bottom.reverse() }
-            return top + bottom.reversed()
+            guard top.compactMap({ $0 }).count >= samples-2,
+                  let filledTop = fillGaps(top, xs), let filledBottom = fillGaps(bottom, xs) else { return nil }
+            var top2 = filledTop, bottom2 = filledBottom
+            if xMean(sorted) < Float(luma.height)*Float(box.midX) { top2.reverse(); bottom2.reverse() }
+            return top2 + bottom2.reversed()
         }
         return [curve(landmarks.leftEyebrow),curve(landmarks.rightEyebrow)]
+    }
+
+    /// Linear interpolation over missing columns; end columns keep their x and the nearest known y.
+    static func fillGaps(_ values: [V2?], _ xs: [Float]) -> [V2]? {
+        let known = values.indices.filter { values[$0] != nil }
+        guard let first = known.first, let last = known.last else { return nil }
+        return values.indices.map { i in
+            if let v = values[i] { return v }
+            if i < first { return V2(xs[i], values[first]!.y) }
+            if i > last { return V2(xs[i], values[last]!.y) }
+            let lo = known.last { $0 < i }!, hi = known.first { $0 > i }!
+            let t = Float(i-lo)/Float(hi-lo)
+            return values[lo]!*(1-t) + values[hi]!*t
+        }
     }
 
     static func xMean(_ points: [V2]) -> Float { points.map(\.x).reduce(0,+)/Float(points.count) }

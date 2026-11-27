@@ -21,6 +21,10 @@ final class CameraController {
     private(set) var lockGeneration = 0
     var debugOverlay = false
 
+    /// The instruction on screen. Changes between "hold" instructions must persist for 0.7 s before
+    /// they replace the current one, so a single noisy frame never makes the text flicker.
+    private(set) var cue = ScanCue(state: .idle, progress: 0, hint: nil)
+    @ObservationIgnored private var pendingCue: (cue: ScanCue, since: Date)?
     @ObservationIgnored private var lastAnnounced: ScanCue?
     @ObservationIgnored var fixtureMode = false
 
@@ -39,7 +43,6 @@ final class CameraController {
     }
 
     var isLocked: Bool { state == .locked }
-    var cue: ScanCue { ScanCue(state: state, progress: progress, hint: hint) }
 
     func start() {
         guard !isRunning, !fixtureMode else { return }
@@ -57,6 +60,7 @@ final class CameraController {
         camera.fillColor = nil
         camera.stop()
         state = .idle; progress = 0; hint = nil; result = nil
+        cue = ScanCue(state: .idle, progress: 0, hint: nil); pendingCue = nil
     }
 
     /// Restart from setup: discard the current lock and calibration.
@@ -80,7 +84,23 @@ final class CameraController {
         }
         updateTimes.append(Date())
         if updateTimes.count > 30 { updateTimes.removeFirst(updateTimes.count - 30) }
+        updateCue()
         announceIfNeeded()
+    }
+
+    private func updateCue() {
+        let next = ScanCue(state: state, progress: progress, hint: hint)
+        guard next != cue else { pendingCue = nil; return }
+        let debounced: Set<ScanCue.Kind> = [.holding, .turning]
+        // State changes (lock, loss, permission, interruption) show immediately; hold hints settle first.
+        guard debounced.contains(next.kind) && debounced.contains(cue.kind) else {
+            cue = next; pendingCue = nil; return
+        }
+        if let pending = pendingCue, pending.cue == next {
+            if Date().timeIntervalSince(pending.since) >= 0.7 { cue = next; pendingCue = nil }
+        } else {
+            pendingCue = (next, Date())
+        }
     }
 
     /// Announce scan state transitions to VoiceOver once per change.
@@ -141,7 +161,7 @@ struct FrozenFrame {
 
 /// User-facing scan cue derived from the engine's state and the specific failed check.
 struct ScanCue: Equatable {
-    enum Kind: Equatable { case idle, setup, permission, unsupported, holding, turning, locked, covered, paused, failed }
+    enum Kind: Hashable { case idle, setup, permission, unsupported, holding, turning, locked, covered, paused, failed }
     let kind: Kind
     let title: String
     let detail: String?
@@ -180,17 +200,36 @@ struct ScanCue: Equatable {
     private static func holdCue(hint: String?, progress: Float) -> ScanCue {
         guard let hint else {
             return progress > 0
-                ? ScanCue(.holding, String(localized: "Hold still"), String(localized: "Relax your forehead."), "timer")
+                ? ScanCue(.holding, String(localized: "Hold still"), String(localized: "Keep your forehead relaxed."), "timer")
                 : ScanCue(.holding, String(localized: "Hold still"), nil, "timer")
         }
-        if hint.contains("30") || hint.localizedCaseInsensitiveContains("away") {
-            return ScanCue(.holding, String(localized: "Move to 30–40 cm away"), String(localized: "About a forearm's length from your face."), "arrow.up.and.down")
+        let h = hint.lowercased()
+        if h.contains("farther") || h.contains("away") {
+            return ScanCue(.holding, String(localized: "Move the phone a little farther away"), String(localized: "About 30–40 cm, a forearm's length."), "arrow.up.and.down")
         }
-        if hint.localizedCaseInsensitiveContains("light") {
+        if h.contains("closer") {
+            return ScanCue(.holding, String(localized: "Bring the phone a little closer"), String(localized: "About 30–40 cm, a forearm's length."), "arrow.up.and.down")
+        }
+        if h.contains("left brow") {
+            return ScanCue(.holding, String(localized: "Your left brow isn't clear"), String(localized: "Turn toward the light and move hair away from it."), "sun.max")
+        }
+        if h.contains("right brow") {
+            return ScanCue(.holding, String(localized: "Your right brow isn't clear"), String(localized: "Turn toward the light and move hair away from it."), "sun.max")
+        }
+        if h.contains("light") {
             return ScanCue(.holding, String(localized: "Move into even light"), String(localized: "Face a window or lamp so both brows are lit."), "sun.max")
         }
-        if hint.localizedCaseInsensitiveContains("straight") || hint.localizedCaseInsensitiveContains("relax") {
-            return ScanCue(.holding, String(localized: "Look straight ahead and hold still"), String(localized: "Relax your forehead."), "eye")
+        if h.contains("straight") {
+            return ScanCue(.holding, String(localized: "Look straight at the phone"), nil, "eye")
+        }
+        if h.contains("relax") {
+            return ScanCue(.holding, String(localized: "Relax your forehead"), String(localized: "Let your brows rest naturally."), "face.smiling")
+        }
+        if h.contains("uncovered") {
+            return ScanCue(.covered, String(localized: "Keep both brows uncovered"), nil, "hand.raised")
+        }
+        if h.contains("hold still") {
+            return ScanCue(.holding, String(localized: "Hold still"), nil, "timer")
         }
         return ScanCue(.holding, hint, nil, "timer")
     }

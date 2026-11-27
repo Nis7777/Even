@@ -58,6 +58,21 @@ struct FaceFrame {
         pixels = p; depths = d
     }
 
+    /// True when the wearer's left (+x in face space) lands on the right half of this oriented image,
+    /// i.e. the image is a camera's-eye (unmirrored) view. Decided from the tracked geometry rather than
+    /// assumed, because the front-camera buffer orientation is not guaranteed across devices.
+    var wearerLeftOnImageRight: Bool { project(V3(0.03,0,0)).x > project(V3(0,0,0)).x }
+
+    /// Orders two image-space observations as wearer-left then wearer-right, independent of
+    /// Vision's left/right naming. `leftIsRight`: the wearer's left appears on the image's right.
+    func anatomical<T>(_ a: T?, _ b: T?, leftIsRight: Bool, x: (T) -> Float) -> [T?] {
+        let mid = project(V3(0,0,0)).x
+        func isWearerLeft(_ v: T) -> Bool { leftIsRight ? x(v) > mid : x(v) < mid }
+        if let a, !isWearerLeft(a) { return [b,a] }
+        if let b, isWearerLeft(b) { return [b,a] }
+        return [a,b]
+    }
+
     func project(_ point: V3) -> V2 {
         let c = view * SIMD4(point, 1)
         let raw = projection * V3(c.x, -c.y, -c.z)

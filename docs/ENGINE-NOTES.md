@@ -1,7 +1,12 @@
 # BrowTracking engine — integration notes and items to verify on device
 
-## Host change made to the package
-* `BrowCamera.imageToViewTransform()` (public): returns the engine's existing pixel→view transform for the displayed packet. Needed to convert `mappingLines()` view segments into the pixel space of `captureFrame()` for the artist export without duplicating display math. No behaviour change.
+## Host changes made to the package
+* `BrowCamera.imageToViewTransform()` (public): capture-pixel → view transform for the displayed packet, used to convert `mappingLines()` segments into `captureFrame()` pixels for the artist export.
+* **Mirroring (device bug, 27 Nov):** the engine always mirrored the oriented camera image, assuming the front buffer is a camera's-eye view. On the first device test the preview was not a selfie mirror. The engine now reads the reflection in ARKit's own portrait `displayTransform` (determinant < 0 ⇒ buffer needs mirroring) and mirrors only then. `captureFrame()` flips once when needed so captures stay unmirrored. The debug overlay prints `trueView` and whether the face geometry agrees.
+* **Side naming:** observations are ordered wearer-left/right from that same orientation and the face pose instead of Vision's `leftEyebrow/rightEyebrow` names; `mappingLines()` picks the eye under each brow by position.
+* **Calibration never filled (device bug, 27 Nov):** any single failing frame (tiny motion, one missed Vision column, a forehead twitch) wiped the hold. Now failing frames are skipped and named, samples (head-local, so pose-invariant) are kept, and only a failure lasting > 3 s discards them. Progress = accepted samples / 24, minimum 1.5 s. Movement tolerance 12 mm / ~6° between observations; distance 22–52 cm; yaw ±12°.
+* **Edge tracing:** up to two of nine columns per brow may fail and are interpolated; column search radius widened to 22 % of brow width; contrast floor 7.
+* **Validity after lock:** a single missed Vision result no longer marks a side obscured; a gap > 0.6 s does. Residual limit max(4 px, 8 % of brow width).
 
 ## Items to check with a device reproduction (not yet observed — flagged from reading the code)
 1. **Vision side naming.** `Observe.rings` and `mappingLines` use `landmarks.leftEyebrow/leftEye/leftPupil` for anatomical left (index 0). Confirm with a washable mark on the wearer's left tail that index 0 really is the wearer's left in the live view, the score, and exports. The app itself never relies on Vision left/right naming (progress anchors are sorted by image x).

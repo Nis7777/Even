@@ -57,10 +57,14 @@ extension BrowCamera {
         let nose = pixels(lm.nose)
         var guides = [[(CGPoint,CGPoint)]](), proposed = base
         for s in 0..<2 {
-            let eye = pixels(s == 0 ? lm.leftEye : lm.rightEye)
-            let pupil = pixels(s == 0 ? lm.leftPupil : lm.rightPupil)
             let ring = base.sides[s].compactMap { $0.point(mesh.vertices).map(mesh.project) }
             let n = ring.count/2
+            // Pick the eye under this brow by position; Vision's left/right naming is not trusted.
+            guard !ring.isEmpty else { return nil }
+            let browX = Observe.xMean(ring)
+            let candidates = [(pixels(lm.leftEye),pixels(lm.leftPupil)),(pixels(lm.rightEye),pixels(lm.rightPupil))]
+                .filter { !$0.0.isEmpty }
+            guard let (eye,pupil) = candidates.min(by: { abs(Observe.xMean($0.0)-browX) < abs(Observe.xMean($1.0)-browX) }) else { return nil }
             guard n == Observe.samples, let pupil = pupil.first, let lo = eye.map(\.x).min(), let hi = eye.map(\.x).max() else { return nil }
             let sign: Float = ring[n-1].x > ring[0].x ? 1 : -1
             guard let wing = nose.max(by:{ sign*$0.x < sign*$1.x }), let corner = eye.max(by:{ sign*$0.x < sign*$1.x }) else { return nil }
