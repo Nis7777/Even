@@ -57,7 +57,7 @@ extension BrowCamera {
         guard values.allSatisfy({ $0.count == 5 }) else { return nil }
         let measured = BrowMeasurements(left:values[0],right:values[1])
         let reference = referenceShape()
-        worker.async { self.tracking.manual(next,measured,identity:mesh.anchorID,reference:reference) }
+        adoptBaseline(next,measured,identity:mesh.anchorID,reference:reference)
         return measured
     }
 

@@ -168,6 +168,11 @@ public final class BrowCamera: UIView, ARSessionDelegate {
         return measured
     }
 
+    /// Make `shape` the measured baseline of the current fit, keeping `reference` for confirmation.
+    func adoptBaseline(_ shape: BrowShape, _ measured: BrowMeasurements, identity: UUID, reference: BrowShape?) {
+        worker.async { self.tracking.manual(shape, measured, identity: identity, reference: reference) }
+    }
+
     /// True while a frozen frame is shown for editing.
     public var isEditing: Bool { editing }
 
